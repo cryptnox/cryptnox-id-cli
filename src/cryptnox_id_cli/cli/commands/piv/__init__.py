@@ -1,12 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Cryptnox SA
 # SPDX-License-Identifier: LGPL-3.0-only OR LicenseRef-Commercial
 
-"""The ``piv`` command — PIV management and personalization.
+"""The ``piv`` command: PIV management and personalization.
 
-Read-only inspection (info/status/slots/certs/objects), PIN operations, the SCP03
-admin channel, and the ``perso`` namespace (PIN/PUK values, on-card key generation,
-CSR / certificates, data objects, validate/smoke-test). The pre-personalization
-commands (``cli/commands/piv/preperso.py``) are registered into ``perso`` as well.
+Read-only views (info, status, discover, slots, inventory, validate), certificates,
+data objects, attestation, PIN and PUK operations, the SCP03 admin channel,
+quickstart, and the ``perso`` group: pre-personalization (``preperso``), PIN and PUK
+values, on-card and imported keys, CSRs and certificates, data objects, smoke-test.
 """
 
 from __future__ import annotations
@@ -40,3 +40,4 @@ command.add_command(quickstart.quickstart)
 
 for _cmd in preperso.COMMANDS:
     perso.perso.add_command(_cmd)
+del _cmd

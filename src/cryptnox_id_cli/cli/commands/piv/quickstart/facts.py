@@ -55,10 +55,7 @@ def _collect_quickstart_facts(session, ref: int, mech: int) -> tuple[CardFacts, 
             key_object_can_sign = preperso_mod.key_signs(match.role, match.mechanism)
         signing_siblings = tuple(_signing_siblings(key_objects, ref, mech))
         structure_present = bool(key_objects) or bool(verifiers)
-    # "Certificate present" means a PARSEABLE certificate: a created-but-unused
-    # container is zero-length per SP 800-73 4.1.1, and factory containers can
-    # hold non-certificate placeholder data - neither should stop quickstart
-    # from provisioning the slot.
+    # Empty or placeholder containers must not stop quickstart from using the slot.
     obj_name = SLOT_CERT_OBJECT.get(ref)
     cert_der = _read_cert_der(piv, obj_name) if obj_name is not None else None
     cert_present = False

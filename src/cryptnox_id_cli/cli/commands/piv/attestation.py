@@ -19,9 +19,7 @@ from cryptnox_id_cli.util.hexutil import to_hex
 
 from .primitives import _csr_spki, _read_cert_der, _select, _slot_ref
 
-# ------------------------------------------------------------ attestation --- #
-# The factory/issuance-time PIV key-attestation leaf lives in the retired-slot-95
-# certificate container (5FC120). Only slot 9C is attested in v1.
+# The attestation leaf sits in retired slot 95's container (5FC120); only 9C has one.
 ATTESTATION_CERT_OBJECT = {0x9C: "attestation-cert"}
 
 
@@ -50,12 +48,10 @@ def export_attestation(app: AppContext, slot: str, out_: str | None, der: bool) 
     if der:
         data = leaf_der
     else:
-        # Export the leaf's own chain, not the whole trust store: the bundled pool holds
-        # sibling CAs that have nothing to do with this leaf. path_ders is [leaf, ...issuers].
+        # Only the leaf's own chain: the bundled pool also holds unrelated sibling CAs.
         roots, pool = trust.load_anchors()
         path = verify_attestation_chain(leaf_der, pool, roots).path_ders
-        # path is [leaf, ...issuers, anchor]; drop the leaf and the pinned root — a relying
-        # party already holds the root, and shipping it invites trusting it from the file.
+        # No pinned root: a relying party has it, and one shipped in the file invites trust.
         inter_ders = [d for d in path[1:] if d not in set(roots)]
         data = b"".join([x509util.to_pem(leaf_der), *(x509util.to_pem(d) for d in inter_ders)])
     fmt = "DER" if der else "PEM"

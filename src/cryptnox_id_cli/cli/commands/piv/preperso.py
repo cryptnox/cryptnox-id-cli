@@ -43,7 +43,7 @@ def _probe_mgmt_key(session: object) -> dict[str, object] | None:
 
     At most three short GENERAL AUTHENTICATE requests, none of which writes anything
     or consumes a retry counter (9B has none). ``None`` when the PIV applet is not
-    selectable at all - that is already visible in the lifecycle state.
+    selectable at all, which the lifecycle state already shows.
     """
     try:
         adm = PivAdmin(session)  # type: ignore[arg-type]
@@ -53,8 +53,7 @@ def _probe_mgmt_key(session: object) -> dict[str, object] | None:
         return None
     if found.mechanism is None:
         return {"present": False, "mechanism": None, "value_set": None, "sw": f"{found.sw:04X}"}
-    # 6983 is "no value"; 6982 is "not usable on this interface", which says nothing
-    # about the value. Everything else means the object answered, so a value is there.
+    # Only 6983 means no value; 6982 is about the interface, not the value.
     value_set: bool | None = None
     if found.sw == 0x6983:
         value_set = False
@@ -96,7 +95,6 @@ def _secured_word(secured: bool | None) -> str:
     return "undetermined" if secured is None else ("yes" if secured else "no")
 
 
-# --------------------------------------------------------------------------- #
 @click.command("status")
 @click.pass_obj
 def status(app: AppContext) -> None:
@@ -113,7 +111,7 @@ def status(app: AppContext) -> None:
             except CryptnoxError:
                 domain = None
             mgmt = _probe_mgmt_key(session)
-    # Same gate as the finalize command: selectable and not yet SECURED.
+    # The gate finalize applies.
     finalize_allowed = selectable and not st.piv_secured
     load_config_allowed = st.piv == PivState.PRE_PERSONALIZED and not st.piv_secured
     scp_version = scp_label(domain.scp_version) if domain and domain.scp_version else None
@@ -172,7 +170,6 @@ def inspect_defaults(app: AppContext) -> None:
             "min_length": prof_mod.PIN_MIN_LENGTH_FIPS,
             "profile_retry_cap": prof_mod.PIN_RETRY_CAP_FIPS,
             "applet_retry_limit": 15,
-            # a profile that says fips_mode: false, for the build with FIPS mode off
             "fips_mode_off": {
                 "min_length": prof_mod.PIN_MIN_LENGTH,
                 "profile_retry_cap": prof_mod.PIN_RETRY_CAP,
@@ -301,7 +298,6 @@ def load_config(
         app.out.result(result, human)
         return
 
-    # Real write.
     app.out.warn(
         f"This writes {len(ops)} structural operations. They are permanent: existing "
         "elements cannot be changed or removed later (only new ones can be added), and "
@@ -311,8 +307,7 @@ def load_config(
         raise click.Abort()
 
     keys = resolve_scp03_keys(app.redactor, default_keys=default_keys)
-    # Send one op per PUT DATA ADMIN (each a single-op BULK) to keep every wrapped
-    # command a short APDU. Stop at the first rejection and report what was applied.
+    # One op per PUT DATA ADMIN keeps every wrapped command a short APDU.
     sent: list[dict[str, object]] = []
     failed: tuple[str, str] | None = None
     with app.open_session() as session:
@@ -320,8 +315,7 @@ def load_config(
             _refuse_on_fips_mode_build(session, profile)
         adm = PivAdmin(session)
         for label, op in ops:
-            # JCOP 4.5 allows only ONE application APDU per applet-directed SCP03
-            # session, so open a fresh secure channel for each PUT DATA ADMIN.
+            # JCOP 4.5 takes one APDU per applet-directed SCP03 session, so each write opens one.
             adm.select()
             adm.open(keys)
             resp = adm.send(
@@ -355,7 +349,7 @@ def load_config(
 
     app.out.result({"profile": profile.name, "applied": applied_ok, "operations": sent}, report)
     if not applied_ok:
-        # Partial/failed structural load must not look like success to a caller's exit check.
+        # A partial load must not look like success to a caller's exit check.
         sys.exit(6)
 
 
@@ -413,8 +407,7 @@ def set_mgmt_key(app: AppContext, default_keys: bool, replace: bool) -> None:
                 sw=found.sw,
             )
         name = mgmt_auth.mechanism_name(found.mechanism)
-        # The applet checks "has a value" before it checks the key's attributes, so
-        # anything but 6983 means a value is already there - 6985 included.
+        # The applet checks for a value before the attributes, so 6985 means a value too.
         has_value = found.sw != 0x6983
         if has_value and not replace:
             raise mgmt_auth.MgmtKeyError(
@@ -481,8 +474,7 @@ def finalize(app: AppContext, understood: bool, default_keys: bool) -> None:
     """IRREVERSIBLY lock the applet (SECURE APPLET). Pre-perso commands stop working."""
     with app.open_session() as session:
         st = StateDetector(session, probe_fido=False, probe_desfire=False).detect()
-    # Finalize gates on the lifecycle (must be selectable and not already SECURED),
-    # not on how much structure has been loaded - finalize runs AFTER pre-perso load.
+    # Finalize runs after the load, so it gates on the lifecycle, not the structure.
     if st.piv in (PivState.NOT_PRESENT, PivState.UNKNOWN):
         raise CryptnoxError(
             f"Refusing to finalize: PIV applet is not selectable (state {st.piv.label})."

@@ -33,13 +33,12 @@ from cryptnox_id_cli.transport.scp02 import Scp02Session
 from cryptnox_id_cli.transport.scp03 import Scp03Keys
 
 
-# ------------------------------------------------------------------ admin --- #
 @click.group("admin")
 def admin() -> None:
     """PIV administrative operations over SCP03 (vendor: OpenFIPS201)."""
 
 
-def _require_security_domain(session) -> SecurityDomainInfo:  # noqa: ANN001
+def _require_security_domain(session) -> SecurityDomainInfo:
     domain = describe_security_domain(session)
     if domain is None:
         raise CryptnoxError(
@@ -77,7 +76,7 @@ def admin_status(app: AppContext) -> None:
     app.out.result(domain.to_dict(), human)
 
 
-def _check_default_key(app: AppContext, session) -> dict[str, object]:  # noqa: ANN001
+def _check_default_key(app: AppContext, session) -> dict[str, object]:
     """One authentication to the customer key version with the GlobalPlatform default
     key. Success is a completed authentication, so it leaves the card's
     failed-authentication count clear; a wrong key costs one."""
@@ -166,7 +165,7 @@ def admin_keys(app: AppContext, check_default: bool) -> None:
     app.out.result({**domain.to_dict(), "default_key_check": check}, human)
 
 
-def _open_domain_channel(session, aid: bytes, keys: Scp03Keys, key_version: int) -> PivAdmin:  # noqa: ANN001
+def _open_domain_channel(session, aid: bytes, keys: Scp03Keys, key_version: int) -> PivAdmin:
     """A secure channel to the security domain itself (not through the PIV applet),
     which is where PUT KEY and DELETE KEY are processed."""
     resp = select_security_domain(session, aid)
