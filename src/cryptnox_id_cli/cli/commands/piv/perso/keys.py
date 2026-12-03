@@ -95,9 +95,7 @@ def perso_generate_key(
         raise click.BadParameter(str(exc)) from exc
     keys = resolve_scp03_keys(app.redactor, default_keys=default_keys)
     with app.open_session() as session:
-        # Same rule quickstart applies: a certificate marks the slot as in use, so a
-        # certified key is never replaced silently - the old private key is destroyed
-        # irreversibly and every copy of that certificate goes orphan.
+        # Replacing a certified key destroys it and orphans every copy of its certificate.
         cert_name = SLOT_CERT_OBJECT.get(ref)
         cert_der = _read_cert_der(_select(session), cert_name) if cert_name else None
         cert_mech = _certificate_mechanism(cert_der) if cert_der is not None else None

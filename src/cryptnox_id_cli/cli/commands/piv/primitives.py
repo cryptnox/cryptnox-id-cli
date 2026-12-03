@@ -34,7 +34,6 @@ from cryptnox_id_cli.secrets.resolver import MGMT_KEY_ENV, resolve_mgmt_key, res
 from cryptnox_id_cli.transport.errors import CryptnoxError, StatusWordError, describe_sw
 from cryptnox_id_cli.transport.pcsc import CardSession, is_contactless_interface
 
-# Slots that carry a certificate container, and the object that holds it.
 SLOT_CERT_OBJECT = {
     0x9A: "auth-cert",
     0x9C: "sign-cert",
@@ -171,9 +170,7 @@ def _verifier_value(app: AppContext, source: _SecretInput, provided: str | None 
     return secret
 
 
-# ------------------------------------------------- session-level helpers --- #
-# Each opens a FRESH SCP03 session (JCOP 4.5 allows one application APDU per
-# applet-directed secure-channel session) and performs one perso primitive.
+# JCOP 4.5 takes one APDU per applet-directed SCP03 session, so each helper opens one.
 def _set_verifier(adm: PivAdmin, keys, ref: int, padded: bytes, *, label: str):
     adm.select()
     adm.open(keys)
@@ -183,8 +180,7 @@ def _set_verifier(adm: PivAdmin, keys, ref: int, padded: bytes, *, label: str):
 class GeneratedKey(NamedTuple):
     """An on-card generated public key and the path that produced it."""
 
-    #: An RSA or EC public key from ``cryptography``; untyped like every other
-    #: public-key value in this module (the two classes share no protocol).
+    #: An RSA or EC ``cryptography`` public key; untyped, the two share no protocol.
     public_key: Any
     #: ``admin-channel`` or ``management-key``.
     path: str
@@ -219,8 +215,8 @@ def _generate_key_on_card(
 
     The admin channel is tried first and is the whole story on a card that can return
     the full public-key template through it. A card that cannot says so in its own
-    response - success, but only as many bytes as were asked for, with the template's
-    own header declaring more - and only then does the generation repeat over plain
+    response (success, but only as many bytes as were asked for, with the template's
+    own header declaring more), and only then does the generation repeat over plain
     APDUs behind a PIV management key authentication.
     """
     adm.select()
@@ -252,7 +248,7 @@ def _atr_or_none(session) -> bytes | None:
     """The session's ATR when the transport can supply one (diagnostic use only)."""
     try:
         return session.atr
-    except Exception:  # noqa: BLE001 - a missing ATR only costs a less precise message
+    except Exception:  # a missing ATR only costs a less precise message
         return None
 
 
@@ -269,8 +265,8 @@ def _generate_via_mgmt_key(
 ) -> GeneratedKey:
     """Repeat the generation over plain APDUs, authenticating the management key first.
 
-    The card generated and stored a key pair on the truncated attempt already - the
-    applet builds the response only after generating - so that first key is gone
+    The card generated and stored a key pair on the truncated attempt already (the
+    applet builds the response only after generating), so that first key is gone
     whatever happens here, and RSA generation runs twice on such a card.
     """
     declared_text = f"{declared}" if declared is not None else "more"
@@ -291,8 +287,7 @@ def _generate_via_mgmt_key(
             "--default-keys if this card still holds the published development value."
         ),
     )
-    # A re-SELECT resets the card's secure channel, which is exactly the state the plain
-    # phase wants; the key-holder role granted afterwards survives every later command.
+    # Re-SELECT drops the secure channel; the 9B role granted after it holds for the plain phase.
     adm.select()
     adm.forget_channel()
     contactless = is_contactless_interface(adm.card.reader_name, _atr_or_none(adm.card))
@@ -411,7 +406,7 @@ _FINALIZED_NO_NEW_KEYS = (
 )
 
 
-def _signing_siblings(listing, ref: int, mech: int) -> list[str]:  # noqa: ANN001
+def _signing_siblings(listing, ref: int, mech: int) -> list[str]:
     """CLI names of the slot's other asymmetric key objects that can sign."""
     return [
         _ALGORITHM_NAMES[k.mechanism]
@@ -423,7 +418,7 @@ def _signing_siblings(listing, ref: int, mech: int) -> list[str]:  # noqa: ANN00
     ]
 
 
-def _sign_refusal(session, ref: int, mech: int, sw: int) -> str | None:  # noqa: ANN001
+def _sign_refusal(session, ref: int, mech: int, sw: int) -> str | None:
     """Why a slot refused to sign, from the applet's keyless status and key listing."""
     slot = f"{ref:02X}"
     alg = _ALGORITHM_NAMES.get(mech, hex(mech))
@@ -494,7 +489,6 @@ def _sign_refusal(session, ref: int, mech: int, sw: int) -> str | None:  # noqa:
     return text
 
 
-# Friendly diagnoses for CHANGE REFERENCE DATA ADMIN rejections during key import.
 _IMPORT_SW_HINTS = {
     0x6A88: (
         "no key object with this (slot, mechanism) pair exists - the cryptnox-default "
@@ -578,7 +572,7 @@ def _create_key_object(
     _send_create_key(adm, keys, op, slot)
 
 
-def _send_create_key(adm: PivAdmin, keys, op: bytes, slot: str) -> None:  # noqa: ANN001
+def _send_create_key(adm: PivAdmin, keys, op: bytes, slot: str) -> None:
     adm.select()
     adm.open(keys)
     resp = adm.send(
@@ -607,7 +601,7 @@ def _certificate_mechanism(cert_der: bytes) -> int | None:
         return None
 
 
-def _mechanism_for_public_key(public_key) -> int:  # noqa: ANN001
+def _mechanism_for_public_key(public_key) -> int:
     """The applet mechanism a certificate's public key implies."""
     from cryptography.hazmat.primitives.asymmetric import ec, rsa
 

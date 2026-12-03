@@ -63,8 +63,7 @@ def perso_smoke_test(app: AppContext, slot: str, algorithm: str, pin_value: str 
 
     ref = _slot_ref(slot)
     mech = _resolve_asym_mech(algorithm)
-    # Digest size must match the mechanism's hash (SHA-256=32, SHA-384=48); a fixed 32-byte
-    # challenge makes the card reject ECCP384 with 6A80. Mirror the import/quickstart paths.
+    # A fixed 32-byte challenge gets 6A80 for ECCP384, so the digest follows the hash.
     digest = os.urandom(keyimport.digest_for_mechanism(mech).digest_size)
     signature = _sign_on_card(app, ref, mech, pin_value, lambda s: s(digest))
     app.out.result(

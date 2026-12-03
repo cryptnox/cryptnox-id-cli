@@ -22,7 +22,6 @@ from .primitives import (
 )
 
 
-# -------------------------------------------------------------------- pin --- #
 @click.group("pin")
 def pin() -> None:
     """PIN/PUK status and verification."""

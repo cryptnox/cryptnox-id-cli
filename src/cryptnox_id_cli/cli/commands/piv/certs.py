@@ -17,7 +17,6 @@ from cryptnox_id_cli.crypto import x509util
 from .primitives import SLOT_CERT_OBJECT, _read_cert_der, _select, _slot_ref
 
 
-# ------------------------------------------------------------------ certs --- #
 @click.group("certs")
 def certs() -> None:
     """Inspect and export PIV certificates."""
@@ -40,7 +39,7 @@ def certs_list(app: AppContext) -> None:
             if der is not None:
                 try:
                     entry["certificate"] = x509util.describe_certificate(der)
-                except Exception as exc:  # noqa: BLE001 - report parse failure, don't crash
+                except Exception as exc:  # one unparseable certificate must not end the listing
                     entry["error"] = f"parse failed: {exc}"
             out.append(entry)
 

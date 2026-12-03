@@ -37,7 +37,6 @@ def _load_private_key_file(app: AppContext, raw: bytes, password: str | None):
     try:
         return keyimport.load_private_key(raw, password.encode() if password else None)
     except TypeError:
-        # Encrypted key, no password given: env var or masked prompt.
         secret = resolve_secret(
             redactor=app.redactor,
             env_var="CRYPTNOX_PIV_KEY_PASSWORD",
@@ -76,7 +75,7 @@ def _execute_key_import(
     create_key_object: bool,
     rsa_crt: bool,
 ) -> list[dict[str, object]]:
-    """Probe for the (slot, mechanism) key object — optionally creating it — then
+    """Probe for the (slot, mechanism) key object, optionally creating it, then
     send the element sequence, one fresh SCP03 session per element (JCOP 4.5)."""
     _select(session)
     probe = session.transmit(keyimport.probe_apdu(ref, mech), context=f"probe {slot}")
@@ -393,7 +392,7 @@ def perso_import_p12(
     alg_name = pivc.ALGORITHMS[mech]
     modulus_len = keyimport.rsa_modulus_len(mech)
 
-    # The container must actually pair: certificate public key == private key.
+    # A PKCS#12 whose certificate is for another key would import a mismatched pair.
     from cryptography import x509
 
     cert_pub = x509.load_der_x509_certificate(cert_der).public_key()
