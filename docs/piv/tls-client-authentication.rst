@@ -87,9 +87,10 @@ Three card-side requirements apply here specifically:
   with an EC key the card produces no key container at all, so no certificate
   reaches the Windows store and nothing can be offered in the picker. This is a
   Windows driver property rather than a card one — it reproduces on a YubiKey,
-  and P-384 behaves like P-256. Pass ``--algorithm RSA2048`` to
-  ``piv quickstart --profile ms-logon --slot 9A`` for this reason (the ECC
-  default warns on that combination). See :doc:`/piv/windows-logon-and-remote-desktop` for the detail.
+  and P-384 behaves like P-256. For this reason
+  ``piv quickstart --profile ms-logon --slot 9A`` (and ``ms-logon-nfc``)
+  defaults to RSA-2048. See :doc:`/piv/windows-logon-and-remote-desktop` for
+  the detail.
 * **The card must not carry a Discovery Object container.** No built-in profile
   creates one, so this only affects cards where ``oid: 7E`` was added by hand.
   Such a card is rejected outright by the minidriver: nothing enumerates and

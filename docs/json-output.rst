@@ -137,7 +137,7 @@ just theirs. The section shapes:
 
    {
      "state": "PivPersonalized",
-     "apt": {"aid": "...", "label": "OpenFIPS201", "url": "..."},
+     "apt": {"aid": "...", "label": "...", "url": "..."},
      "pin": {"ref": "80", "configured": true, "blocked": false, "verified": false,
              "retries_remaining": 6, "refused_on_interface": false,
              "state": "tries_left", "interface": "contact"},

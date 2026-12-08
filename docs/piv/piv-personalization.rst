@@ -41,9 +41,10 @@ first; ``--dry-run`` shows the step plan without writing.
 
    Secrets are resolved up front (``CRYPTNOX_PIV_NEW_PIN`` / ``CRYPTNOX_PIV_NEW_PUK``
    or masked prompts; ``CRYPTNOX_PIV_PIN`` when the PIN already exists). Quickstart
-   defaults to ECC P-256, except with ``--profile ms-logon`` on slot 9A, the
-   Windows shape, where it defaults to RSA-2048 because Windows does not enumerate
-   EC keys. For RSA on any other card shape, use
+   defaults to ECC P-256, except with ``--profile ms-logon`` or
+   ``ms-logon-nfc`` on slot 9A, the Windows shapes, where it defaults to
+   RSA-2048 because Windows does not enumerate EC keys. For RSA on any other
+   card shape, use
    ``generate-key`` directly on a slot with an RSA key object, or :ref:`import a
    key <piv-personalization-import-key>`. A slot that already has a certificate is left
    untouched (never silently replaces a certified key); with ``--cert-mode csr`` a
@@ -66,7 +67,7 @@ Step 0 — pre-personalize the applet structure
    :ref:`piv-preperso-commands`.
 
 ``load-config`` applies a profile (containers, PIN/PUK verifiers, key slots) to
-a blank OpenFIPS201 applet over SCP03 — one short ``PUT DATA ADMIN`` per
+a blank PIV applet over SCP03 — one short ``PUT DATA ADMIN`` per
 command. See :doc:`/piv/pre-personalization-profiles` for the profile format itself.
 
 .. code-block:: console
@@ -122,11 +123,11 @@ value; load one once with:
    $ cryptnox-id piv perso generate-key --slot 9A --algorithm RSA2048 --out 9a.pub.pem --default-keys
 
 ``piv quickstart`` follows the same rule with training wheels: it defaults to
-ECC P-256 everywhere, accepts explicit RSA only for ``--profile ms-logon`` on
-9A (the one built-in shape with an RSA object, and the one Windows needs —
-the ECC default warns there), and elsewhere refuses RSA early rather than
-failing on the card. RSA-1024 is removed from the build; the CLI never offers
-it.
+ECC P-256, except on 9A with ``--profile ms-logon`` or ``ms-logon-nfc`` (the
+built-in shapes with an RSA object, and the ones Windows needs), where it
+defaults to RSA-2048; elsewhere it refuses RSA on a slot without an RSA key
+object early rather than failing on the card. RSA-1024 is removed from the
+build; the CLI never offers it.
 
 .. _piv-personalization-import-key:
 
