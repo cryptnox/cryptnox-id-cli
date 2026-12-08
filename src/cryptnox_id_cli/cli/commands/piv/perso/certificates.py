@@ -140,7 +140,7 @@ def perso_self_sign_cert(
     )
 
 
-def _check_slot_signs_for(session, ref: int, public_key, pin: bytes, slot: str) -> None:  # noqa: ANN001
+def _check_slot_signs_for(session, ref: int, public_key, pin: bytes, slot: str) -> None:
     """One PIN verification and one on-card signature over a fresh challenge, verified
     with the certificate's public key: proof that the certificate is for this slot's key."""
     import hashlib

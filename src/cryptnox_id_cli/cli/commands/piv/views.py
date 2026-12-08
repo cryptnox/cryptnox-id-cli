@@ -22,7 +22,6 @@ from cryptnox_id_cli.util.hexutil import to_hex
 from .primitives import SLOT_CERT_OBJECT, _read_cert_der, _select, _styled_status
 
 
-# --------------------------------------------------------------------------- #
 @click.command("info")
 @click.pass_obj
 def info(app: AppContext) -> None:

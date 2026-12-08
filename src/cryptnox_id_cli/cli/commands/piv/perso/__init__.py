@@ -13,7 +13,6 @@ from cryptnox_id_cli.transport.errors import CryptnoxError
 from . import certificates, data_objects, key_import, keys, signing, verifiers
 
 
-# ------------------------------------------------------ legacy redirect --- #
 @click.command(
     "preperso",
     hidden=True,
@@ -43,7 +42,6 @@ def preperso_moved(args: tuple[str, ...]) -> CryptnoxError:
     return CryptnoxError(f"Pre-personalization commands are now under `piv perso`: {hint}.")
 
 
-# ------------------------------------------------------------------ perso --- #
 @click.group("perso")
 def perso() -> None:
     """PIV pre-personalization and personalization: structure, PIN/PUK, keys, objects."""

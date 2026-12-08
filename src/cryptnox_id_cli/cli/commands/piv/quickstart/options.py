@@ -11,8 +11,6 @@ from cryptnox_id_cli.applets.piv import constants as pivc
 from cryptnox_id_cli.applets.piv import perso as perso_mod
 from cryptnox_id_cli.cli.context import AppContext
 
-# Built-in profiles whose 9A is made for Windows logon: a signing key, with an RSA-2048
-# object next to the ECC one. ms-logon-nfc is ms-logon for a card presented over NFC.
 WINDOWS_LOGON_PROFILES = ("ms-logon", "ms-logon-nfc")
 
 

@@ -22,7 +22,6 @@ from ..primitives import (
 )
 
 
-# -------------------------------------------------------------- quickstart --- #
 @dataclass(frozen=True)
 class QuickstartOptions:
     slot: int
@@ -130,9 +129,7 @@ def _plan_quickstart(facts: CardFacts, opts: QuickstartOptions) -> list[PlannedS
     needs pre-personalization and the caller did not opt into it."""
     steps: list[PlannedStep] = []
     slot = f"{opts.slot:02X}"
-    # A present certificate marks the slot as done: never silently replace a
-    # certified key. Without a certificate the key is regenerated (nothing
-    # references it yet).
+    # A certified key is never replaced silently; nothing references an uncertified one.
     fresh_slot = not facts.cert_present
     certificate_runs = opts.cert_mode != "none" and fresh_slot
     for name, present in (("CHUID", facts.chuid_present), ("CCC", facts.ccc_present)):
@@ -169,8 +166,7 @@ def _plan_quickstart(facts: CardFacts, opts: QuickstartOptions) -> list[PlannedS
             )
         )
     elif not facts.key_object_present:
-        # A structure can only grow: load-config over it ends in 6E27 (object exists),
-        # so the missing (slot, mechanism) object is added on its own.
+        # load-config over an existing structure ends in 6E27, so the object is added alone.
         if not opts.include_preperso:
             alg = _ALGORITHM_NAMES.get(opts.mechanism, "<name>")
             text = (

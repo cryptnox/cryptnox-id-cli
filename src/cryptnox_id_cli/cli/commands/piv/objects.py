@@ -26,7 +26,6 @@ def _write_private(path: str, data: bytes) -> None:
         fh.write(data)
 
 
-# ---------------------------------------------------------------- objects --- #
 @click.group("objects")
 def objects() -> None:
     """List and read PIV data objects."""
@@ -93,7 +92,7 @@ def objects_read(app: AppContext, object_name: str, out_: str | None) -> None:
     """Read a PIV data object (prints hex, or writes raw bytes with --out).
 
     PIN-gated objects (printed, fingerprints, facial) need the PIN verified
-    first — without it, GET DATA returns 6982 and the object reads back as
+    first: without it, GET DATA returns 6982 and the object reads back as
     absent even when populated. Only prompts/consumes a PIN for those objects.
     """
     obj = object_by_name(object_name)
@@ -111,11 +110,7 @@ def objects_read(app: AppContext, object_name: str, out_: str | None) -> None:
         piv = _select(session)
         if secret is not None:
             verifier.require_pin(piv, secret)
-            # PIN-gated content (printed, fingerprints, facial) is cardholder data
-            # the applet itself protects; it must not land in the "secrets redacted"
-            # APDU transcript. Hold the GET DATA lines, register the payload, then
-            # release them masked. Stdout still shows the content - the user asked
-            # for it; the promise being kept is about --apdu-log/--verbose.
+            # PIN-gated cardholder data stays out of the --apdu-log/--verbose transcript.
             with _transcript_hold(session):
                 val = piv.read_object(obj.oid)
                 shown = None if val is None else val.hex().upper()
