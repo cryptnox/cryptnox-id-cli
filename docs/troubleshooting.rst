@@ -19,9 +19,14 @@ Quick hits:
   NFC); administration works over both interfaces unless the applet's
   contactless-administration lock is set, as it is on a card the remote
   service reinstalled.
-* **A new certificate does not show in** ``certutil -scinfo`` — Windows keeps
-  the certificate it first enumerated from a card until the machine restarts;
-  the import does not change the CHUID the cache is keyed to.
+* **A new certificate does not show in** ``certutil -scinfo`` — Windows can keep
+  the certificate it first enumerated from a card, because the import does not
+  change the CHUID the cache is keyed to. Pull the card out and put it back; if
+  the old certificate is still listed, restart. Then delete the replaced
+  certificate from the user's Personal store
+  (:doc:`/piv/windows-logon-and-remote-desktop`).
+* **Remote Desktop has no card, or its prompt does not offer it** — see
+  :ref:`windows-rdp-no-card`.
 * **yubico-piv-tool sees nothing** — pass your reader: ``-r <substring>``.
 * **Two readers hold a card** — the CLI refuses to guess; pass ``--reader``.
 

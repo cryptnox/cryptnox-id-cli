@@ -5,7 +5,7 @@ A **profile** describes the PIV applet structure to lay down during
 pre-personalization: the data containers, the PIN/PUK verifiers and their
 policy, and the asymmetric key slots with their access rules and mechanisms.
 ``piv perso load-config`` turns a profile into a sequence of
-OpenFIPS201 ``PUT DATA ADMIN`` commands over SCP03. See
+PIV applet ``PUT DATA ADMIN`` commands over SCP03. See
 :doc:`/piv/piv-personalization` for where this fits in the full lifecycle.
 
 Built-in profiles
@@ -54,8 +54,8 @@ Built-in profiles
 
    * **generated on-card** — ``piv quickstart --profile ms-logon --slot 9A
      --algorithm RSA2048`` (the private key never leaves the card);
-   * **imported**, for an AD-issued credential (CSR -> CA -> import, or PKCS#12
-     import via :doc:`/piv/piv-personalization`).
+   * **imported**, for a credential from the CA Windows logon trusts (CSR ->
+     CA -> import, or PKCS#12 import via :doc:`/piv/piv-personalization`).
 
    The object carries the ``IMPORTABLE`` attribute so the second path is
    available; that attribute permits import, it does not prevent on-card
@@ -225,10 +225,10 @@ give a YAML list): ``AUTHENTICATE``, ``KEY_ESTABLISH``, ``SIGN``.
    add it, put the container in a custom profile (as above) and write the
    object with ``piv perso write-object --object discovery``; it is written
    and returned in the bare ``7E`` form SP 800-73-4 requires — the one PIV
-   object that must not be wrapped in a ``53`` template. Verified on hardware
-   against OpenFIPS201 v2. A malformed (``53``-wrapped) Discovery Object is
-   worse than an absent one: the Windows inbox PIV minidriver rejects the
-   whole card. This tool never writes that form.
+   object that must not be wrapped in a ``53`` template. A malformed
+   (``53``-wrapped) Discovery Object is worse than an absent one: the Windows
+   inbox PIV minidriver rejects the whole card. This tool never writes that
+   form.
 
    The container also cannot be removed afterwards: existing elements cannot
    be changed or removed, only new ones added, and ``load-config`` stops at

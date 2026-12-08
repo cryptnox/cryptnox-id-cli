@@ -35,7 +35,7 @@ below). 9A (PIV Authentication) is ``AUTHENTICATE``-role only on
 profile change before it can be used — the built-in **ssh** profile changes
 only 9A's role (no extra objects, unlike **ms-logon**, which also adds
 ``SIGN+AUTHENTICATE`` to 9A but includes an importable RSA-2048 object for
-AD-issued credentials you don't need here) — see :doc:`/piv/pre-personalization-profiles`
+Windows logon credentials you don't need here) — see :doc:`/piv/pre-personalization-profiles`
 and `Fixing it: give 9A the SIGN role`_.
 
 This guide's steps below use whichever slot has your key + certificate —
