@@ -368,11 +368,12 @@ def perso_import_p12(
 ) -> None:
     """Import a PKCS#12 credential (private key + certificate) into a PIV slot.
 
-    The one-command device-setup flow for credentials issued by a PKI (e.g. an
-    AD CA for Windows logon / Remote Desktop): the key goes over SCP03 one
-    element per session starting with a CLEAR, then the certificate lands in
-    the slot's container. Extra CA certificates in the container are ignored
-    (PIV containers hold the entity certificate only).
+    The one-command device-setup flow for credentials issued by a PKI (e.g. a
+    CA that Active Directory or Entra ID trusts for Windows logon / Remote
+    Desktop): the key goes over SCP03 one element per session starting with a
+    CLEAR, then the certificate lands in the slot's container. Extra CA
+    certificates in the container are ignored (PIV containers hold the entity
+    certificate only).
     """
     import hashlib
 

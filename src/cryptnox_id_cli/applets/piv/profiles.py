@@ -577,8 +577,8 @@ def _ms_logon() -> PivProfile:
     challenge signing on ROLE_SIGN only, so the 9A (PIV Authentication) keys get
     SIGN+AUTHENTICATE — that is what makes client authentication (PKINIT, SSH,
     TLS) and on-card CSR generation work on 9A. A second, importable RSA-2048
-    object coexists on 9A for AD-issued credentials (CSR -> CA -> import, or
-    PKCS#12 import). The role must NOT include KEY_ESTABLISH: the applet routes
+    object coexists on 9A for credentials from the CA Windows logon trusts (CSR ->
+    CA -> import, or PKCS#12 import). The role must NOT include KEY_ESTABLISH: the applet routes
     challenge-response to key transport before signing."""
     prof = _cryptnox_default()
     prof.name = "ms-logon"
@@ -634,7 +634,7 @@ def _ssh() -> PivProfile:
     (PKCS#11 CKA_ALWAYS_AUTHENTICATE, matching the PIV spec's non-repudiation
     convention for that slot), which neither ssh-agent nor ssh's own PKCS#11
     client can satisfy. Unlike ms-logon, no second RSA object is added on 9A:
-    there is no AD-issued-credential path to support here."""
+    there is no Windows logon credential path to support here."""
     prof = _cryptnox_default()
     prof.name = "ssh"
     for k in prof.keys:
