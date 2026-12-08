@@ -4,7 +4,7 @@
 """Keyless inventory of the PIV applet: version, status, config, and the structure
 (key objects, verifiers, containers) with their access rules.
 
-OpenFIPS201 answers GET DATA for the extended identifiers ``2F47xx`` without any
+The PIV applet answers GET DATA for the extended identifiers ``2F47xx`` without any
 authentication. Only the structure listing can be withheld, by the applet's
 ``restrict-enumeration`` config flag (``6986``); version, status and config always
 answer.

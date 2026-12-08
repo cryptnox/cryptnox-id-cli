@@ -21,11 +21,11 @@ SELECT_PIV = "00A404000BA00000030800001000010000"
 APT = (
     "616F4F0BA000000308000010000100"
     "79074F05A000000308"
-    "500B4F70656E46495053323031"
+    "500B43727970746E6F78504956"
     "5F5049687474703A2F2F6E766C707562732E6E6973742E676F762F6E697374707562732F"
     "5370656369616C5075626C69636174696F6E732F4E4953542E53502E3830302D37332D342E706466"
 )
-VERSION = "532680184F70656E464950533230312D503731443630302D46495053810102820100830100840100"
+VERSION = "5326801843727970746E6F785049562D503731443630302D46495053810102820100830100840100"
 STATUS = "53188001078101008201008301008401008501008601008701FF"
 STATUS_SECURED = "531880010F8101008201008301008401008501008601008701FF"
 CONFIG = "530F800100810100820100830100840100"
@@ -118,7 +118,7 @@ def test_container_header_decodes_three_byte_oid():
 
 def test_version_status_and_config_decode():
     ver = inv.parse_version(bytes.fromhex(VERSION))
-    assert (ver.label, ver.version, ver.debug) == ("OpenFIPS201-P71D600-FIPS", "2.0.0", False)
+    assert (ver.label, ver.version, ver.debug) == ("CryptnoxPIV-P71D600-FIPS", "2.0.0", False)
     st = inv.parse_status(bytes.fromhex(STATUS))
     assert (st.state, st.secured, st.fips_mode, st.contactless) == (0x07, False, True, False)
     assert inv.parse_status(bytes.fromhex(STATUS_SECURED)).secured is True
@@ -182,7 +182,7 @@ def test_inventory_command_json_and_human(monkeypatch, mock_connection):
     js, human = run_both_modes(["piv", "inventory"])
     assert js.exit_code == 0, js.output
     payload = json.loads(js.stdout)
-    assert payload["version"]["label"] == "OpenFIPS201-P71D600-FIPS"
+    assert payload["version"]["label"] == "CryptnoxPIV-P71D600-FIPS"
     assert payload["status"]["secured"] is False
     assert payload["restricted"] is False
     assert [k["ref"] for k in payload["keys"]] == ["9B", "9A", "9C", "9D", "9E"]
@@ -199,7 +199,7 @@ def test_inventory_command_json_and_human(monkeypatch, mock_connection):
         "admin_key": "9B",
     }
     assert human.exit_code == 0, human.output
-    assert "OpenFIPS201-P71D600-FIPS 2.0.0" in human.output
+    assert "CryptnoxPIV-P71D600-FIPS 2.0.0" in human.output
     assert "not finalized" in human.output
     assert "Key objects (5)" in human.output
     assert "Verifiers (2)" in human.output
@@ -228,7 +228,7 @@ def test_inventory_is_read_only_under_dry_run(monkeypatch, mock_connection):
 
 
 @pytest.mark.parametrize(
-    "label", [b"Open[/x]FIPS", b"Open[b]FIPS[/b]"], ids=["closing-tag", "bold"]
+    "label", [b"Cryptnox[/x]PIV", b"Cryptnox[b]PIV[/b]"], ids=["closing-tag", "bold"]
 )
 def test_inventory_prints_the_version_label_as_written(monkeypatch, mock_connection, label):
     version = tlv.build(0x53, tlv.build(0x80, label) + bytes.fromhex("810102820100830100840100"))

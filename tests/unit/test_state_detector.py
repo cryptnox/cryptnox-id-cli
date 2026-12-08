@@ -16,7 +16,7 @@ SELECT_PIV = "00A404000BA00000030800001000010000"
 APT = (
     "616F4F0BA000000308000010000100"
     "79074F05A000000308"
-    "500B4F70656E46495053323031"
+    "500B43727970746E6F78504956"
     "5F5049687474703A2F2F6E766C707562732E6E6973742E676F762F6E697374707562732F"
     "5370656369616C5075626C69636174696F6E732F4E4953542E53502E3830302D37332D342E706466"
 )
@@ -49,7 +49,7 @@ def test_detect_real_acs_state(acs_session):
     st = StateDetector(acs_session).detect()
     assert st.presence == CardPresence.PRESENT
     assert st.piv == PivState.PARTIALLY_PERSONALIZED
-    assert st.piv_apt is not None and st.piv_apt.label == "OpenFIPS201"
+    assert st.piv_apt is not None and st.piv_apt.label == "CryptnoxPIV"
     assert st.piv_pin is not None and st.piv_pin.configured and st.piv_pin.tries == 5
     assert st.piv_puk is not None and st.piv_puk.configured and st.piv_puk.tries == 5
     assert st.piv_objects["printed"] is True

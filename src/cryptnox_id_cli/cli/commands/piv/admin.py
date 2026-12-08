@@ -35,7 +35,7 @@ from cryptnox_id_cli.transport.scp03 import Scp03Keys
 
 @click.group("admin")
 def admin() -> None:
-    """PIV administrative operations over SCP03 (vendor: OpenFIPS201)."""
+    """PIV administrative operations over the admin secure channel (SCP02 or SCP03)."""
 
 
 def _require_security_domain(session) -> SecurityDomainInfo:

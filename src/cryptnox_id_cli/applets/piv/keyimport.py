@@ -3,7 +3,7 @@
 
 """PIV asymmetric private-key injection (CHANGE REFERENCE DATA ADMIN over SCP03).
 
-OpenFIPS201 accepts externally generated key material with ``00 24 <P1=mechanism>
+The PIV applet accepts externally generated key material with ``00 24 <P1=mechanism>
 <P2=key reference>`` carrying exactly ONE key-element TLV per command, so an import
 is a short sequence of admin commands (one fresh SCP03 session each on JCOP 4.5).
 The target key object must already exist with the same (slot, mechanism) pair and
