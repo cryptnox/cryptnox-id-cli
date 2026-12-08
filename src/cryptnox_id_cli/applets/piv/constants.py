@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Cryptnox SA
 # SPDX-License-Identifier: LGPL-3.0-only OR LicenseRef-Commercial
 
-"""PIV constants for the OpenFIPS201 applet under test.
+"""PIV constants for the PIV applet on the Cryptnox card.
 
 Values reflect what THIS applet implements (verified from source + the live card),
 not generic PIV assumptions: e.g. no 3DES, no RSA-1024/4096; admin key is AES-only.
@@ -55,9 +55,7 @@ ALGORITHMS: dict[int, str] = {
     0x2E: "PIV-SM-CS7 (AES-256/SHA-384)",
 }
 
-# Algorithms this OpenFIPS201 FIPS-mode build actually implements. A chip whose DF2B
-# configuration caps RSA below a requested size answers 6F00; the CLI maps that to
-# a size-cap message on GENERATE/import.
+# The FIPS-mode applet build's algorithms; a chip whose DF2B caps RSA size answers 6F00.
 SUPPORTED_ALGORITHMS: frozenset[int] = frozenset(
     {0x07, 0x05, 0x16, 0x08, 0x0A, 0x0C, 0x11, 0x14, 0x27, 0x2E}
 )

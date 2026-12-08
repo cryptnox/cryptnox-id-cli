@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Cryptnox SA
 # SPDX-License-Identifier: LGPL-3.0-only OR LicenseRef-Commercial
 
-"""OpenFIPS201 PUT DATA ADMIN grammar (pre-personalization / factory).
+"""PIV applet PUT DATA ADMIN grammar (pre-personalization / factory).
 
 Mirrors the applet's own perso toolkit (``tools/perso/piv_admin.py``) byte-for-byte.
 Builders emit only the CDATA; the SCP03 layer wraps it into the secured APDU

@@ -6,7 +6,7 @@ and what the applet's answers to those commands mean.
 
 This is the only place that sends VERIFY (with a value and as the empty status
 probe), cardholder CHANGE REFERENCE DATA and RESET RETRY COUNTER for the PIN and
-PUK, and the only place that reads their status words. The rules follow OpenFIPS201:
+PUK, and the only place that reads their status words. The rules follow the PIV applet:
 
 * ``63C0`` comes only from a verifier with no retry limit; an exhausted counter
   answers ``6983``.
