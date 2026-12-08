@@ -11,10 +11,10 @@ from cryptnox_id_cli.applets.piv.piv import PivApplet
 from cryptnox_id_cli.transport.errors import AppletNotFoundError
 from cryptnox_id_cli.transport.pcsc import CardSession
 
-# The APT (tag 61) the real OpenFIPS201 applet returns from SELECT.
+# The APT (tag 61) the real PIV applet returns from SELECT.
 _APT = (
-    "616F4F0BA00000030800001000010079074F05A000000308500B4F70656E464950533230"
-    "315F5049687474703A2F2F6E766C707562732E6E6973742E676F762F6E697374707562732F"
+    "616F4F0BA00000030800001000010079074F05A000000308500B43727970746E6F785049"
+    "565F5049687474703A2F2F6E766C707562732E6E6973742E676F762F6E697374707562732F"
     "5370656369616C5075626C69636174696F6E732F4E4953542E53502E3830302D37332D342E706466"
 )
 _SELECT_CASE4 = "00A404000BA00000030800001000010000"  # data + Le=00
@@ -49,7 +49,7 @@ class _DictConn:
 def test_select_retries_case3_when_case4_returns_6700():
     conn = _DictConn({_SELECT_CASE4: "|6700", _SELECT_CASE3: f"{_APT}|9000"})
     apt = PivApplet(CardSession(conn)).select()
-    assert apt.label == "OpenFIPS201"
+    assert apt.label == "CryptnoxPIV"
     # It must actually fall back to the case-3 (no-Le) form, not just succeed.
     assert conn.sent == [_SELECT_CASE4, _SELECT_CASE3]
 
@@ -57,7 +57,7 @@ def test_select_retries_case3_when_case4_returns_6700():
 def test_select_does_not_retry_when_case4_succeeds():
     conn = _DictConn({_SELECT_CASE4: f"{_APT}|9000"})
     apt = PivApplet(CardSession(conn)).select()
-    assert apt.label == "OpenFIPS201"
+    assert apt.label == "CryptnoxPIV"
     assert conn.sent == [_SELECT_CASE4]  # no second attempt
 
 

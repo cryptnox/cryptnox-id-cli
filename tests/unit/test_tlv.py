@@ -7,7 +7,7 @@ from cryptnox_id_cli.applets.piv.apt import parse_apt
 from cryptnox_id_cli.util import tlv
 
 APT = bytes.fromhex(
-    "616F4F0BA00000030800001000010079074F05A000000308500B4F70656E464950533230315F50"
+    "616F4F0BA00000030800001000010079074F05A000000308500B43727970746E6F785049565F50"
     "49687474703A2F2F6E766C707562732E6E6973742E676F762F6E697374707562732F5370656369"
     "616C5075626C69636174696F6E732F4E4953542E53502E3830302D37332D342E706466"
 )
@@ -36,7 +36,7 @@ def test_constructed_recursion_and_find():
 def test_parse_apt():
     info = parse_apt(APT)
     assert info.aid_hex == "A000000308000010000100"
-    assert info.label == "OpenFIPS201"
+    assert info.label == "CryptnoxPIV"
     assert info.url is not None and info.url.endswith("800-73-4.pdf")
 
 

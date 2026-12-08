@@ -28,16 +28,16 @@ CPLC_RESP = (
 KEY_INFO = "80CA00E000"
 KEY_INFO_TWO = "E018C00401018010C00402018010C00403018010C00401028810"
 APT = (
-    "616F4F0BA00000030800001000010079074F05A000000308500B4F70656E464950533230315F5049"
+    "616F4F0BA00000030800001000010079074F05A000000308500B43727970746E6F785049565F5049"
     "687474703A2F2F6E766C707562732E6E6973742E676F762F6E697374707562732F5370656369616C"
     "5075626C69636174696F6E732F4E4953542E53502E3830302D37332D342E706466"
 )
 GET_VERSION = "00CB3F00055C032F475600"
 GET_STATUS = "00CB3F00055C032F475300"
-# OpenFIPS201-P71D600 2.0.0, FIPS flag off / OpenFIPS201-P71D600-FIPS 2.0.0, FIPS flag on.
-VERSION_FIPS_OFF = "532180134F70656E464950533230312D50373144363030810102820100830100840100"
+# The build with FIPS mode off, then the FIPS-mode build, both 2.0.0.
+VERSION_FIPS_OFF = "5321801343727970746E6F785049562D50373144363030810102820100830100840100"
 STATUS_FIPS_OFF = "5318800107810100820100830100840100850100860100870100"
-VERSION_FIPS = "532680184F70656E464950533230312D503731443630302D46495053810102820100830100840100"
+VERSION_FIPS = "5326801843727970746E6F785049562D503731443630302D46495053810102820100830100840100"
 STATUS_FIPS = "53188001078101008201008301008401008501008601008701FF"
 
 PONG = {
@@ -222,7 +222,7 @@ def test_the_applet_is_asked_which_build_it_is_before_and_after(wired):
     result = run(["--json", "remote", "reset", "--fips-off", FLAG])
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
-    expected = {"label": "OpenFIPS201-P71D600", "version": "2.0.0", "fips_mode": False}
+    expected = {"label": "CryptnoxPIV-P71D600", "version": "2.0.0", "fips_mode": False}
     assert payload["before"]["piv_build"] == expected
     assert payload["after"]["piv_build"] == expected
     assert payload["verified_locally"]["piv_build_matches"] is True
@@ -239,7 +239,7 @@ def test_a_card_that_does_not_carry_the_requested_build_is_flagged(wired):
     assert payload["verified_locally"]["piv_build_matches"] is False
     assert "local verification failed: piv_build_matches" in result.stderr
     assert "does not carry the requested PIV applet FIPS-mode build" in result.stderr
-    assert "build with FIPS mode off (OpenFIPS201-P71D600 2.0.0)" in result.stderr
+    assert "build with FIPS mode off (CryptnoxPIV-P71D600 2.0.0)" in result.stderr
 
 
 def test_the_fips_mode_build_is_recognised(monkeypatch, mock_connection, wired):
@@ -249,7 +249,7 @@ def test_the_fips_mode_build_is_recognised(monkeypatch, mock_connection, wired):
     result = run(["--json", "remote", "reset", FLAG])
     payload = json.loads(result.stdout)
     assert payload["after"]["piv_build"] == {
-        "label": "OpenFIPS201-P71D600-FIPS",
+        "label": "CryptnoxPIV-P71D600-FIPS",
         "version": "2.0.0",
         "fips_mode": True,
     }
@@ -286,7 +286,7 @@ def test_human_output_names_the_build_and_warns_about_what_fips_off_means(wired)
     text = " ".join(result.output.split())
     assert "reinstalled as the build with FIPS mode off" in text
     assert "a PIN shorter than 6 digits" in text
-    assert "PIV applet build: build with FIPS mode off (OpenFIPS201-P71D600 2.0.0)" in text
+    assert "PIV applet build: build with FIPS mode off (CryptnoxPIV-P71D600 2.0.0)" in text
     assert "piv_build_matches: match" in text
     assert "holds no FIPS 140-3 validation" in text
 

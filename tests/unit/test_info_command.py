@@ -23,7 +23,7 @@ GET_CPLC = "80CA9F7F00"
 CPLC_BODY = "4790D6004700000000004301012345670042000000000000000002507231323334350000000000000000"
 SELECT_PIV = "00A404000BA00000030800001000010000"
 APT = (
-    "616F4F0BA00000030800001000010079074F05A000000308500B4F70656E464950533230315F5049"
+    "616F4F0BA00000030800001000010079074F05A000000308500B43727970746E6F785049565F5049"
     "687474703A2F2F6E766C707562732E6E6973742E676F762F6E697374707562732F5370656369616C"
     "5075626C69636174696F6E732F4E4953542E53502E3830302D37332D342E706466"
 )
@@ -111,7 +111,7 @@ def test_personalized_card_shows_every_applet_detail(mock_connection, monkeypatc
     assert f"ATR: {WIRED_ATR}" in text
     assert "Serial: 01234567 (CPLC)" in text
     assert "UID: 4301012345670042 (CPLC)" in text
-    assert "OpenFIPS201, PIN 3 tries left, finalized" in text
+    assert "CryptnoxPIV, PIN 3 tries left, finalized" in text
     assert "FIDO_2_0, U2F_V2" in text
     assert "CN=Device DEV-TEST-01" in text
     assert "PIV objects present: chuid, ccc, printed" in text
@@ -120,7 +120,7 @@ def test_personalized_card_shows_every_applet_detail(mock_connection, monkeypatc
 
 def test_a_pin_already_verified_shows_as_set(mock_connection, monkeypatch):
     _, text = _invoke(mock_connection, monkeypatch, *_personalized_contact(pin_answer="9000"))
-    assert "OpenFIPS201, PIN set, finalized" in text
+    assert "CryptnoxPIV, PIN set, finalized" in text
 
 
 def test_contactless_card_shows_desfire_version_and_no_pin_detail(mock_connection, monkeypatch):
@@ -135,7 +135,7 @@ def test_contactless_card_shows_desfire_version_and_no_pin_detail(mock_connectio
 
     assert "Serial:" not in text and "UID: 4301" not in text
     assert "EV2 8192 B, UID 04112233445566" in text
-    assert "│ OpenFIPS201 │" in text
+    assert "│ CryptnoxPIV │" in text
     assert "finalized" not in text
     assert "PIV objects present: none" in text
     assert "* PIN/PUK state not readable" in text
@@ -189,7 +189,7 @@ def test_the_genuineness_subject_is_printed_as_written(mock_connection, monkeypa
 
 
 @pytest.mark.parametrize(
-    "label", [b"Open[/x]FIPS", b"Open[b]FIPS[/b]"], ids=["closing-tag", "bold"]
+    "label", [b"Cryptnox[/x]PIV", b"Cryptnox[b]PIV[/b]"], ids=["closing-tag", "bold"]
 )
 def test_the_piv_applet_label_is_printed_as_written(mock_connection, monkeypatch, label):
     aid = bytes.fromhex("A000000308000010000100")

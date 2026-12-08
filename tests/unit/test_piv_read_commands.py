@@ -33,7 +33,7 @@ def _ok(value: bytes) -> str:
     return value.hex() + "|9000"
 
 
-def apt(label: bytes = b"OpenFIPS201", url: bytes = b"http://example.test/sp800-73.pdf") -> str:
+def apt(label: bytes = b"PIV", url: bytes = b"http://example.test/sp800-73.pdf") -> str:
     """A PIV Application Property Template answer to SELECT."""
     body = (
         tlv.build(0x4F, PIV_AID)
@@ -120,8 +120,8 @@ def test_slots_and_info(card):
     assert "9C" in human.output
     as_json, human = run_both_modes(["piv", "info"])
     payload = json.loads(as_json.stdout)
-    assert (payload["aid"], payload["label"]) == ("A000000308000010000100", "OpenFIPS201")
-    assert "Label: OpenFIPS201" in human.output
+    assert (payload["aid"], payload["label"]) == ("A000000308000010000100", "CryptnoxPIV")
+    assert "Label: CryptnoxPIV" in human.output
     assert "Supported algorithms:" in human.output
 
 
@@ -146,7 +146,7 @@ def test_objects_list_and_read(card, tmp_path):
 
 @pytest.mark.parametrize(
     ("label", "url"),
-    [(b"Open[/x]FIPS", b"http://x.test/a"), (b"Open[b]FIPS[/b]", b"http://x.test/[b]a[/b]")],
+    [(b"Cryptnox[/x]PIV", b"http://x.test/a"), (b"Cryptnox[b]PIV[/b]", b"http://x.test/[b]a[/b]")],
     ids=["closing-tag", "bold"],
 )
 def test_info_prints_the_applet_label_and_url_as_written(card, label, url):
