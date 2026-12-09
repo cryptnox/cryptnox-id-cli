@@ -91,6 +91,15 @@
 <li class="toctree-l2"><a class="reference internal" href="#step-1-get-the-certificate-issued">Step 1 — get the certificate issued</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#step-2-verify-windows-sees-the-card">Step 2 — verify Windows sees the card</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#step-3-log-on">Step 3 — log on</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#remote-desktop">Remote Desktop</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#route-1-card-inside-a-password-session">Route 1 — card inside a password session</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#microsoft-entra-id">Microsoft Entra ID</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#route-2-entra-web-account-sign-in">Route 2 — Entra web account sign-in</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#route-3-card-at-the-remote-logon-screen-nla-off">Route 3 — card at the remote logon screen (NLA off)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#route-4-active-directory-with-nla">Route 4 — Active Directory with NLA</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#when-remote-desktop-does-not-see-the-card">When Remote Desktop does not see the card</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="#logon-with-the-card-on-an-nfc-reader">Logon with the card on an NFC reader</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#scope-and-limits">Scope and limits</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#next-steps">Next steps</a></li>
@@ -153,10 +162,12 @@
              
   <section id="windows-logon-remote-desktop">
 <h1>Windows logon &amp; Remote Desktop<a class="headerlink" href="#windows-logon-remote-desktop" title="Link to this heading"></a></h1>
-<p>Remote Desktop with a smart card is <strong>Windows smart-card logon</strong>: <code class="docutils literal notranslate"><span class="pre">mstsc</span></code>
-redirects the card into the session and the remote host performs Kerberos
-PKINIT against a certificate on the card. This guide personalizes the card for
-that — and for interactive Windows logon generally.</p>
+<p>Windows reads the card through its inbox PIV minidriver: no Cryptnox driver
+is needed on the PC or on the remote computer. This guide personalizes the
+card for Windows logon, locally and over Remote Desktop. Over Remote Desktop
+the card reaches Windows by one of four routes, depending on how the remote
+computer is joined (Active Directory, Microsoft Entra ID, or neither) and on
+Network Level Authentication (NLA): see <a class="reference internal" href="#remote-desktop">Remote Desktop</a>.</p>
 <section id="how-it-has-to-look">
 <h2>How it has to look<a class="headerlink" href="#how-it-has-to-look" title="Link to this heading"></a></h2>
 <p>Windows reads the logon certificate from slot <strong>9A</strong> (PIV Authentication) via
@@ -171,15 +182,28 @@ PIN for contact use only, and the inbox minidriver has no documented support
 for secure messaging. A card that must log on over NFC needs another applet
 build and the <code class="docutils literal notranslate"><span class="pre">ms-logon-nfc</span></code> profile: see <a class="reference internal" href="#logon-with-the-card-on-an-nfc-reader">Logon with the card on an NFC
 reader</a>.</p>
-<p>The certificate itself is dictated by Active Directory, not by the card:</p>
+<p>The certificate itself is dictated by the directory that checks it, Active
+Directory or Microsoft Entra ID, not by the card:</p>
 <ul class="simple">
-<li><p>issued by the <strong>enterprise CA</strong> (present in the domain’s NTAuth store) — a
-self-signed certificate can never log on;</p></li>
-<li><p>from a smart-card-logon template: <em>Client Authentication</em> and <em>Smart Card
-Logon</em> EKUs and the user’s <strong>UPN in the Subject Alternative Name</strong>;</p></li>
-<li><p>since the KB5014754 strong-mapping enforcement, carrying the <strong>SID security
-extension</strong> — Active Directory Certificate Services adds it automatically
-when issuing against a user from a current template;</p></li>
+<li><p>issued by a CA that directory trusts for logon — a self-signed certificate
+can never log on. In Active Directory that is a CA in the domain’s
+<strong>NTAuth</strong> store: an AD CS enterprise CA is published there automatically,
+another CA with <code class="docutils literal notranslate"><span class="pre">certutil</span> <span class="pre">-dspublish</span> <span class="pre">-f</span> <span class="pre">ca.cer</span> <span class="pre">RootCA</span></code> and
+<code class="docutils literal notranslate"><span class="pre">certutil</span> <span class="pre">-dspublish</span> <span class="pre">-f</span> <span class="pre">ca.cer</span> <span class="pre">NTAuthCA</span></code>. In Entra ID it is a CA
+registered for certificate-based authentication in the tenant (see
+<a class="reference internal" href="#microsoft-entra-id">Microsoft Entra ID</a>);</p></li>
+<li><p>with the contents of a smart-card-logon template: <em>Client Authentication</em>
+and <em>Smart Card Logon</em> EKUs, the user’s <strong>UPN in the Subject Alternative
+Name</strong> (<em>Other Name: Principal Name</em>), key usage <em>Digital Signature</em> and a
+Subject Key Identifier;</p></li>
+<li><p>in Active Directory, since the KB5014754 strong-mapping enforcement,
+carrying the <strong>SID security extension</strong> — Active Directory Certificate
+Services adds it automatically when issuing against a user from a current
+template on an up-to-date CA. A certificate from a CA outside the domain
+needs an explicit strong mapping instead, for example
+<code class="docutils literal notranslate"><span class="pre">Set-ADUser</span> <span class="pre">jdoe</span> <span class="pre">-Replace</span> <span class="pre">&#64;{altSecurityIdentities='X509:&lt;SKI&gt;0123456789abcdef0123456789abcdef01234567'}</span></code>,
+where <code class="docutils literal notranslate"><span class="pre">X509:&lt;SKI&gt;</span></code> is typed as is and the hex after it is the
+certificate’s Subject Key Identifier;</p></li>
 <li><p>the key in 9A must be <strong>RSA</strong> — see below.</p></li>
 </ul>
 <div class="admonition important">
@@ -194,9 +218,10 @@ broken, which makes this easy to misdiagnose.</p>
 <p>This is a property of the Windows driver, not of this card. The same test
 reproduces on a YubiKey 5, and P-384 fails the same way as P-256.</p>
 <p>Because of this, <code class="docutils literal notranslate"><span class="pre">piv</span> <span class="pre">quickstart</span></code> defaults to RSA-2048 on the
-<code class="docutils literal notranslate"><span class="pre">ms-logon</span></code> profile with slot 9A, the Windows shape, and to ECC everywhere
-else. The examples below pass <code class="docutils literal notranslate"><span class="pre">--algorithm</span> <span class="pre">RSA2048</span></code> all the same, so a
-copied command stays right if the shape changes. The RSA key is still
+<code class="docutils literal notranslate"><span class="pre">ms-logon</span></code> and <code class="docutils literal notranslate"><span class="pre">ms-logon-nfc</span></code> profiles with slot 9A, the Windows
+shapes, and to ECC everywhere else. The examples below pass
+<code class="docutils literal notranslate"><span class="pre">--algorithm</span> <span class="pre">RSA2048</span></code> all the same, so a copied command stays right if
+the shape changes. The RSA key is still
 generated <strong>on-card</strong> and never leaves it, so choosing RSA costs nothing in
 key protection.</p>
 <p>If a deployment genuinely requires ECC on Windows, that needs a third-party
@@ -238,10 +263,14 @@ a smart-card-logon template and import the issued certificate:</p>
 one in the CSR, which is what happens when an enrollment tool generated a key
 of its own instead of signing the card’s request. A certificate for another
 key would be written without complaint and fail only at logon.</p>
-<p>A Windows machine that has already enumerated the card keeps presenting the
-certificate it found first until it restarts: the minidriver’s cache is keyed
-to the card’s CHUID, which the import does not change. Restart before
-<code class="docutils literal notranslate"><span class="pre">certutil</span> <span class="pre">-scinfo</span></code> or the first logon with the new certificate.</p>
+<p>A Windows machine that has already enumerated the card can keep presenting the
+certificate it found first: the minidriver’s cache is keyed to the card’s
+CHUID, which the import does not change. Pull the card out of the reader and
+put it back, which can be enough, also for a card redirected into a Remote
+Desktop session. If the old certificate is still listed, restart. Then delete
+the replaced certificate from the user’s Personal store (<code class="docutils literal notranslate"><span class="pre">certmgr.msc</span></code> -&gt;
+Personal -&gt; Certificates): Windows leaves it there, it still points at the key
+on the card, and sign-in prompts keep offering it.</p>
 <p><strong>Path A2: enroll on behalf of another user (enrollment agent).</strong> An
 administrator provisioning a card for another Active Directory user cannot use
 the MMC <em>Enroll on behalf of</em> wizard: it generates a new key in software, so
@@ -356,10 +385,253 @@ competing middleware, no configuration is needed.</p>
 <ul class="simple">
 <li><p><strong>Local/interactive</strong>: select the smart-card credential tile and enter the
 PIV PIN.</p></li>
-<li><p><strong>Remote Desktop</strong>: in <code class="docutils literal notranslate"><span class="pre">mstsc</span></code> the card is redirected by default (Local
-Resources -&gt; Smart cards). Connect to the domain host and authenticate with
-the PIN at the remote credential prompt.</p></li>
+<li><p><strong>Remote Desktop</strong>: in <code class="docutils literal notranslate"><span class="pre">mstsc</span></code> the card is redirected by default (Show
+Options -&gt; Local Resources -&gt; More… -&gt; <em>Smart cards or Windows Hello for
+Business</em>), but <strong>not</strong> when the connection starts from a saved, unsigned
+<code class="docutils literal notranslate"><span class="pre">.rdp</span></code> file. Which prompt asks for the PIN depends on the route: see
+<a class="reference internal" href="#remote-desktop">Remote Desktop</a>.</p></li>
 </ul>
+</section>
+<section id="remote-desktop">
+<h2>Remote Desktop<a class="headerlink" href="#remote-desktop" title="Link to this heading"></a></h2>
+<p>Tested from a Windows 11 Enterprise 26H2 client (Entra-joined) with a contact
+reader, against Windows 11 and Windows Server 2022 targets, with an RSA-2048
+key in 9A and <code class="docutils literal notranslate"><span class="pre">cryptnox-id</span></code> 1.3.0. Points taken from Microsoft’s documentation and not
+tested are marked.</p>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 22.0%" />
+<col style="width: 26.0%" />
+<col style="width: 26.0%" />
+<col style="width: 8.0%" />
+<col style="width: 18.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Route</p></th>
+<th class="head"><p>Remote computer</p></th>
+<th class="head"><p>Where the PIN is typed</p></th>
+<th class="head"><p>NLA</p></th>
+<th class="head"><p>Result</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Route 1: card inside the session</p></td>
+<td><p>Any Windows, even standalone</p></td>
+<td><p>In the session, when a program uses the card</p></td>
+<td><p>On</p></td>
+<td><p>Works</p></td>
+</tr>
+<tr class="row-odd"><td><p>Route 2: Entra <em>web account</em> sign-in</p></td>
+<td><p>Joined to Microsoft Entra ID</p></td>
+<td><p>On the client, in a Microsoft sign-in prompt</p></td>
+<td><p>On</p></td>
+<td><p>Works</p></td>
+</tr>
+<tr class="row-even"><td><p>Route 3: card at the remote logon screen</p></td>
+<td><p>Entra-joined, or member of an AD domain</p></td>
+<td><p>On the remote logon screen</p></td>
+<td><p><strong>Off</strong></p></td>
+<td><p>Works</p></td>
+</tr>
+<tr class="row-odd"><td><p>Route 4: card with NLA in a domain</p></td>
+<td><p>Member of an Active Directory domain</p></td>
+<td><p>On the client, in the Remote Desktop credential prompt</p></td>
+<td><p>On</p></td>
+<td><p>Works</p></td>
+</tr>
+<tr class="row-even"><td><p>Not possible</p></td>
+<td><p>Entra-joined only, card chosen in the Remote Desktop credential prompt</p></td>
+<td><p>—</p></td>
+<td><p>On</p></td>
+<td><p>Fails: this needs Kerberos, which a cloud-only set-up does not have</p></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition important">
+<p class="admonition-title">Important</p>
+<p><strong>A saved, unsigned .rdp file does not redirect the card by default.</strong>
+Windows shows a <em>Remote Desktop Connection security warning</em> for it, in
+which <em>Smart cards or Windows Hello for Business</em> is <strong>unticked</strong>, even
+when the file contains <code class="docutils literal notranslate"><span class="pre">redirectsmartcards:i:1</span></code>. Tick
+it before <em>Connect</em>, or the session has no card. The same box also passes
+the client user’s Windows Hello credential into the session: it appeared
+there as a sign-in choice and its certificate was copied into the remote
+user’s certificate store.</p>
+</div>
+<section id="route-1-card-inside-a-password-session">
+<h3>Route 1 — card inside a password session<a class="headerlink" href="#route-1-card-inside-a-password-session" title="Link to this heading"></a></h3>
+<p>Nothing to set up on the server. Sign in with a password; inside the session
+<code class="docutils literal notranslate"><span class="pre">certutil</span> <span class="pre">-scinfo</span></code> lists the reader and the card, and programs can use the
+certificate. On a standalone target the card cannot be the logon credential:
+the prompt answers <em>No valid certificates were found on this smart card</em>.</p>
+</section>
+<section id="microsoft-entra-id">
+<h3>Microsoft Entra ID<a class="headerlink" href="#microsoft-entra-id" title="Link to this heading"></a></h3>
+<p>Entra ID calls this certificate-based authentication. Configured through
+Microsoft Graph as a Global Administrator (the Entra admin center offers the
+same settings; its screens were not walked through):</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>POST https://graph.microsoft.com/v1.0/directory/publicKeyInfrastructure/certificateBasedAuthConfigurations
+{ "displayName": "Smart card CAs" }
+
+POST https://graph.microsoft.com/v1.0/directory/publicKeyInfrastructure/certificateBasedAuthConfigurations/{id}/certificateAuthorities
+{ "certificateAuthorityType": "root", "certificate": "&lt;base64 of the DER file&gt;" }
+
+PATCH https://graph.microsoft.com/v1.0/policies/authenticationMethodsPolicy/authenticationMethodConfigurations/x509Certificate
+{ "@odata.type": "#microsoft.graph.x509CertificateAuthenticationMethodConfiguration",
+  "state": "enabled",
+  "includeTargets": [ { "targetType": "group", "id": "&lt;group object id&gt;" } ] }
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>Permissions: <code class="docutils literal notranslate"><span class="pre">PublicKeyInfrastructure.ReadWrite.All</span></code> for the CA,
+<code class="docutils literal notranslate"><span class="pre">Policy.ReadWrite.AuthenticationMethod</span></code> for the method. Enable it for a
+pilot group, not for everyone.</p></li>
+<li><p>Do <strong>not</strong> send a <code class="docutils literal notranslate"><span class="pre">displayName</span></code> for the CA itself: Graph answers 400
+<em>Invalid value specified for property ‘displayName’</em>. Entra names the CA
+from its subject.</p></li>
+<li><p>It took about 20 minutes until the sign-in page offered the certificate;
+earlier attempts return <code class="docutils literal notranslate"><span class="pre">AADSTS90036</span></code>.</p></li>
+<li><p>With the tenant’s default settings the UPN in the Subject Alternative Name
+matched the user’s <code class="docutils literal notranslate"><span class="pre">userPrincipalName</span></code> without further mapping. Entra
+counts the certificate as <strong>single-factor</strong> by default.</p></li>
+<li><p>From Microsoft’s documentation, not tested: without a CRL address on the CA
+entry Entra does not check revocation, so revoking a card’s certificate does
+not block its sign-in; <code class="docutils literal notranslate"><span class="pre">certauth.login.microsoftonline.com</span></code> and its
+sub-domains must be reachable without TLS inspection.</p></li>
+</ul>
+</section>
+<section id="route-2-entra-web-account-sign-in">
+<h3>Route 2 — Entra web account sign-in<a class="headerlink" href="#route-2-entra-web-account-sign-in" title="Link to this heading"></a></h3>
+<p>For a target joined to Entra ID; NLA stays on. On the target, once, as a local
+administrator, allow the user:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>net<span class="w"> </span>localgroup<span class="w"> </span><span class="s2">"Remote Desktop Users"</span><span class="w"> </span>/add<span class="w"> </span><span class="s2">"AzureAD\alice@example.com"</span>
+</pre></div>
+</div>
+<p>On the client: <code class="docutils literal notranslate"><span class="pre">mstsc</span></code> -&gt; Show Options -&gt; Advanced -&gt; <em>Use a web account to
+sign in to the remote computer</em> (<code class="docutils literal notranslate"><span class="pre">enablerdsaadauth:i:1</span></code> in a <code class="docutils literal notranslate"><span class="pre">.rdp</span></code> file),
+and the target’s <strong>name as registered in Entra ID</strong> (an IP address is
+refused). A Windows Security prompt <em>Select a Certificate</em> appears for
+<code class="docutils literal notranslate"><span class="pre">certauth.login.microsoftonline.com</span></code>: pick the card’s certificate and type
+the PIN. With <code class="docutils literal notranslate"><span class="pre">username:s:&lt;UPN&gt;</span></code> in the <code class="docutils literal notranslate"><span class="pre">.rdp</span></code> file the prompt goes
+straight to the certificate.</p>
+<ul class="simple">
+<li><p>Answer within about 90 seconds, or the target drops the connection and the
+client stays on <em>Configuring remote session…</em> until it fails; connect again.
+The prompt can open behind other windows.</p></li>
+<li><p>Pick the certificate issued by the CA registered in Entra; any other gives
+<code class="docutils literal notranslate"><span class="pre">AADSTS500191</span></code>. Stale certificates for the same card in the Personal store
+are still offered — delete them.</p></li>
+<li><p>On a Windows 10 or 11 target, a user logged on at that PC gets a 30-second
+question and is then disconnected (client editions allow one interactive
+session).</p></li>
+<li><p>After one sign-in, Entra single sign-on lets later connections for that user
+open without the certificate prompt and without the PIN, even with the card
+removed. To end it, remove the account under Settings -&gt; Accounts -&gt; Email &amp;
+accounts on the client, or revoke the user’s sign-in sessions. Requiring the
+card at every connection is a Conditional Access policy with sign-in
+frequency <em>Every time</em> (Microsoft’s documentation; not tested).</p></li>
+</ul>
+</section>
+<section id="route-3-card-at-the-remote-logon-screen-nla-off">
+<h3>Route 3 — card at the remote logon screen (NLA off)<a class="headerlink" href="#route-3-card-at-the-remote-logon-screen-nla-off" title="Link to this heading"></a></h3>
+<p>The client does no authentication: the target shows its logon screen, sees
+the redirected card and checks it itself, against Entra ID or the domain. It
+works for Entra-joined and domain targets, also from clients outside the
+domain.</p>
+<ul class="simple">
+<li><p>Target: System Properties -&gt; Remote -&gt; untick <em>Allow connections only from
+computers running Remote Desktop with Network Level Authentication</em> (or
+<code class="docutils literal notranslate"><span class="pre">UserAuthentication</span> <span class="pre">=</span> <span class="pre">0</span></code> (DWORD) under
+<code class="docutils literal notranslate"><span class="pre">HKLM\SYSTEM\CurrentControlSet\Control\Terminal</span> <span class="pre">Server\WinStations\RDP-Tcp</span></code>).</p></li>
+<li><p>Client: a <code class="docutils literal notranslate"><span class="pre">.rdp</span></code> file with <code class="docutils literal notranslate"><span class="pre">enablecredsspsupport:i:0</span></code> and
+<code class="docutils literal notranslate"><span class="pre">redirectsmartcards:i:1</span></code>, and the smart card box ticked in the security
+warning.</p></li>
+<li><p>Logon screen: Windows 11 — <em>Sign-in options</em> -&gt; smart card icon -&gt; PIN;
+Windows Server 2022 — <em>Other user</em> -&gt; <em>Sign-in options</em> -&gt; smart card icon -&gt;
+PIN. The screen is cut off after about a minute without input.</p></li>
+</ul>
+<p>With NLA off, anyone who can reach the Remote Desktop port gets a logon screen
+before proving who they are.</p>
+</section>
+<section id="route-4-active-directory-with-nla">
+<h3>Route 4 — Active Directory with NLA<a class="headerlink" href="#route-4-active-directory-with-nla" title="Link to this heading"></a></h3>
+<p>Enter the server’s <strong>DNS name</strong>, not an IP address (Kerberos needs the name).
+In <em>Windows Security: Enter your credentials</em> click <strong>More choices</strong> and pick
+the entry marked <em>Smart card credential</em> — scroll if needed; <em>Security device
+credential</em> entries are Windows Hello, not the card — then the PIN.</p>
+<p>The PIN is typed once but the card is used <strong>twice</strong>: the client first gets a
+Kerberos ticket for NLA, then the server logs the user on to the desktop with
+the redirected card and asks the domain controller itself. So redirection must
+be allowed, and the server must itself trust the CA and reach its CRL (a
+domain member gets the trust from the domain). The user needs to be in
+<em>Remote Desktop Users</em> on the server; on a domain controller only
+administrators may sign in. The domain controllers need a certificate with the
+<em>KDC Authentication</em> usage (AD CS: template <code class="docutils literal notranslate"><span class="pre">KerberosAuthentication</span></code>, then
+<code class="docutils literal notranslate"><span class="pre">Restart-Service</span> <span class="pre">kdc</span></code>). On the domain controller, event 4768 with
+pre-authentication type 15 or 16 and the card’s CA as issuer, once from the
+client’s address and once from the server’s, proves the card was used.</p>
+<p>From a client <strong>outside the domain</strong> (tested from Windows 11 26H2), the client
+needs:</p>
+<ul class="simple">
+<li><p>to be joined to Microsoft Entra ID, as the tested client was: on a client in
+no domain and not Entra-joined, the credential prompt does not offer the
+card at all, so use route 3 there;</p></li>
+<li><p>DNS for the domain and a path to a domain controller and the server — check
+with <code class="docutils literal notranslate"><span class="pre">nltest</span> <span class="pre">/dsgetdc:&lt;domain&gt;</span></code>;</p></li>
+<li><p>the root of the CA that issued the domain controllers’ certificate in the
+computer’s Trusted Root store (<code class="docutils literal notranslate"><span class="pre">certutil</span> <span class="pre">-addstore</span> <span class="pre">Root</span> <span class="pre">root.cer</span></code>,
+elevated); the tests used one CA for the domain controllers and the card;</p></li>
+<li><p>a CRL for that CA that it can fetch. The AD CS default CRL address is an LDAP
+path only domain members can use: publish the CRL over HTTP and put that
+address in the certificates, at least the domain controllers’ (in the test
+the CRL was installed on the client by hand);</p></li>
+<li><p>a card certificate whose subject is the user’s directory name with <code class="docutils literal notranslate"><span class="pre">DC=</span></code>
+parts, as AD CS issues it.</p></li>
+</ul>
+<p>An NTAuth entry on that client is not needed.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Do not define the domain by hand with <code class="docutils literal notranslate"><span class="pre">ksetup</span> <span class="pre">/addkdc</span></code> or
+<code class="docutils literal notranslate"><span class="pre">ksetup</span> <span class="pre">/addhosttorealmmap</span></code>. Windows then treats it as a foreign Kerberos
+realm, and on Windows 11 26H2 the smart-card sign-in fails <em>after</em> the
+domain controller issued the tickets, with <em>An authentication error has
+occurred. The supplied user buffer is not valid for the requested
+operation.</em> A password still works because Windows falls back to NTLM,
+which a smart card cannot do. Remove the entries and let DNS find the
+domain.</p>
+</div>
+</section>
+<section id="when-remote-desktop-does-not-see-the-card">
+<span id="windows-rdp-no-card"></span><h3>When Remote Desktop does not see the card<a class="headerlink" href="#when-remote-desktop-does-not-see-the-card" title="Link to this heading"></a></h3>
+<p>Run <code class="docutils literal notranslate"><span class="pre">certutil</span> <span class="pre">-scinfo</span></code> on the client first, then in a command prompt opened
+by the card holder <strong>inside</strong> the session.</p>
+<ul class="simple">
+<li><p><em>The Microsoft Smart Card Resource Manager is not running</em> inside the
+session: the card is not redirected. Either the client did not ask for it
+(the <code class="docutils literal notranslate"><span class="pre">.rdp</span></code> security-warning box, Local Resources -&gt; More…, or
+<code class="docutils literal notranslate"><span class="pre">redirectsmartcards:i:0</span></code>), or the server forbids it with the policy <em>Do not
+allow smart card device redirection</em> — check with
+<code class="docutils literal notranslate"><span class="pre">reg</span> <span class="pre">query</span> <span class="pre">&quot;HKLM\SOFTWARE\Policies\Microsoft\Windows</span> <span class="pre">NT\Terminal</span> <span class="pre">Services&quot;</span> <span class="pre">/v</span> <span class="pre">fEnableSmartCard</span></code>
+(<code class="docutils literal notranslate"><span class="pre">0x0</span></code> = blocked). Redirection is per session: run from another session,
+SSH, PowerShell remoting or a service, the check shows the same message.</p></li>
+<li><p><em>Cannot retrieve Provider Name for Identity Device (NIST SP 800-73 [PIV])</em>:
+the card-type registration is missing on that computer. Restore the key
+<code class="docutils literal notranslate"><span class="pre">HKLM\SOFTWARE\Microsoft\Cryptography\Calais\SmartCards\Identity</span> <span class="pre">Device</span> <span class="pre">(NIST</span> <span class="pre">SP</span> <span class="pre">800-73</span> <span class="pre">[PIV])</span></code>
+with <code class="docutils literal notranslate"><span class="pre">80000001</span></code> = <code class="docutils literal notranslate"><span class="pre">C:\Windows\System32\msclmd.dll</span></code>,
+<code class="docutils literal notranslate"><span class="pre">Crypto</span> <span class="pre">Provider</span></code> = <code class="docutils literal notranslate"><span class="pre">Microsoft</span> <span class="pre">Base</span> <span class="pre">Smart</span> <span class="pre">Card</span> <span class="pre">Crypto</span> <span class="pre">Provider</span></code> and
+<code class="docutils literal notranslate"><span class="pre">Smart</span> <span class="pre">Card</span> <span class="pre">Key</span> <span class="pre">Storage</span> <span class="pre">Provider</span></code> = <code class="docutils literal notranslate"><span class="pre">Microsoft</span> <span class="pre">Smart</span> <span class="pre">Card</span> <span class="pre">Key</span> <span class="pre">Storage</span> <span class="pre">Provider</span></code>.</p></li>
+<li><p><em>A certification authority could not be contacted for authentication</em>: the
+card was chosen with NLA but no domain controller is reachable. For an
+Entra-only target use route 2 or 3; for a domain target, give the client DNS
+and a path to a domain controller (see route 4) or use route 3.</p></li>
+<li><p><em>The revocation status of the domain controller certificate used for
+smartcard authentication could not be determined</em>: the client cannot fetch
+the CRL of the domain controller’s certificate (typical outside the domain).</p></li>
+<li><p><em>This computer can’t connect to the remote computer because smart card
+credentials are not available…</em>: the card’s certificate is not in the user’s
+Personal store on the client — re-insert the card while logged on.</p></li>
+</ul>
+</section>
 </section>
 <section id="logon-with-the-card-on-an-nfc-reader">
 <h2>Logon with the card on an NFC reader<a class="headerlink" href="#logon-with-the-card-on-an-nfc-reader" title="Link to this heading"></a></h2>
@@ -421,17 +693,23 @@ means another <code class="docutils literal notranslate"><span class="pre">remot
 <section id="scope-and-limits">
 <h2>Scope and limits<a class="headerlink" href="#scope-and-limits" title="Link to this heading"></a></h2>
 <ul class="simple">
-<li><p>Smart-card logon requires a <strong>domain</strong> (Active Directory or hybrid-joined
-Entra ID). Standalone Windows machines do not support smart-card logon
-natively.</p></li>
+<li><p>Smart-card logon needs a directory that checks the certificate: an
+<strong>Active Directory domain</strong>, or <strong>Microsoft Entra ID</strong> with certificate-based
+authentication (tested with an Entra-joined target, routes 2 and 3 of
+<a class="reference internal" href="#remote-desktop">Remote Desktop</a>). A standalone Windows machine cannot use the card as its
+logon credential; the card can still be redirected into a password session
+(route 1).</p></li>
 <li><p>Enrollment runs through <code class="docutils literal notranslate"><span class="pre">cryptnox-id</span></code> (CSR or PKCS#12). Windows-side enrollment
 tools that write directly to the card (certreq onto the card, MMC
 enrollment, <em>Enroll on behalf of</em>) use the Yubico-style management model and
 do not apply; this card administers over SCP03. To enroll for another user,
 use Path A2.</p></li>
-<li><p>The end-to-end logon path (PKINIT against a domain controller) needs a
-domain with an enterprise CA; the card-side personalization and minidriver
-recognition are verifiable standalone with <code class="docutils literal notranslate"><span class="pre">certutil</span> <span class="pre">-scinfo</span></code>.</p></li>
+<li><p>The Active Directory path (Kerberos PKINIT against a domain controller)
+needs a domain whose NTAuth store holds the issuing CA (an AD CS enterprise
+CA, or another CA published by hand) and domain controllers with a KDC
+certificate; the Entra path needs the CA registered in the tenant. The
+card-side personalization and minidriver recognition are verifiable
+standalone with <code class="docutils literal notranslate"><span class="pre">certutil</span> <span class="pre">-scinfo</span></code>.</p></li>
 </ul>
 </section>
 <section id="next-steps">

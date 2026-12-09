@@ -193,9 +193,10 @@ first; <code class="docutils literal notranslate"><span class="pre">--dry-run</s
 <p class="admonition-title">Note</p>
 <p>Secrets are resolved up front (<code class="docutils literal notranslate"><span class="pre">CRYPTNOX_PIV_NEW_PIN</span></code> / <code class="docutils literal notranslate"><span class="pre">CRYPTNOX_PIV_NEW_PUK</span></code>
 or masked prompts; <code class="docutils literal notranslate"><span class="pre">CRYPTNOX_PIV_PIN</span></code> when the PIN already exists). Quickstart
-defaults to ECC P-256, except with <code class="docutils literal notranslate"><span class="pre">--profile</span> <span class="pre">ms-logon</span></code> on slot 9A, the
-Windows shape, where it defaults to RSA-2048 because Windows does not enumerate
-EC keys. For RSA on any other card shape, use
+defaults to ECC P-256, except with <code class="docutils literal notranslate"><span class="pre">--profile</span> <span class="pre">ms-logon</span></code> or
+<code class="docutils literal notranslate"><span class="pre">ms-logon-nfc</span></code> on slot 9A, the Windows shapes, where it defaults to
+RSA-2048 because Windows does not enumerate EC keys. For RSA on any other
+card shape, use
 <code class="docutils literal notranslate"><span class="pre">generate-key</span></code> directly on a slot with an RSA key object, or <a class="reference internal" href="#piv-personalization-import-key"><span class="std std-ref">import a
 key</span></a>. A slot that already has a certificate is left
 untouched (never silently replaces a certified key); with <code class="docutils literal notranslate"><span class="pre">--cert-mode</span> <span class="pre">csr</span></code> a
@@ -217,7 +218,7 @@ for the card’s use first. Full detail lives under
 <a class="reference internal" href="piv-commands.html#piv-preperso-commands"><span class="std std-ref">Pre-personalization (piv perso)</span></a>.</p>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">load-config</span></code> applies a profile (containers, PIN/PUK verifiers, key slots) to
-a blank OpenFIPS201 applet over SCP03 — one short <code class="docutils literal notranslate"><span class="pre">PUT</span> <span class="pre">DATA</span> <span class="pre">ADMIN</span></code> per
+a blank PIV applet over SCP03 — one short <code class="docutils literal notranslate"><span class="pre">PUT</span> <span class="pre">DATA</span> <span class="pre">ADMIN</span></code> per
 command. See <a class="reference internal" href="pre-personalization-profiles.html"><span class="doc">Pre-personalization profiles</span></a> for the profile format itself.</p>
 <div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>cryptnox-id<span class="w"> </span>piv<span class="w"> </span>perso<span class="w"> </span>status
 <span class="gp">$ </span>cryptnox-id<span class="w"> </span>piv<span class="w"> </span>perso<span class="w"> </span>inspect-defaults
@@ -265,11 +266,11 @@ value; load one once with:</p>
 </pre></div>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">piv</span> <span class="pre">quickstart</span></code> follows the same rule with training wheels: it defaults to
-ECC P-256 everywhere, accepts explicit RSA only for <code class="docutils literal notranslate"><span class="pre">--profile</span> <span class="pre">ms-logon</span></code> on
-9A (the one built-in shape with an RSA object, and the one Windows needs —
-the ECC default warns there), and elsewhere refuses RSA early rather than
-failing on the card. RSA-1024 is removed from the build; the CLI never offers
-it.</p>
+ECC P-256, except on 9A with <code class="docutils literal notranslate"><span class="pre">--profile</span> <span class="pre">ms-logon</span></code> or <code class="docutils literal notranslate"><span class="pre">ms-logon-nfc</span></code> (the
+built-in shapes with an RSA object, and the ones Windows needs), where it
+defaults to RSA-2048; elsewhere it refuses RSA on a slot without an RSA key
+object early rather than failing on the card. RSA-1024 is removed from the
+build; the CLI never offers it.</p>
 </section>
 <section id="step-2b-import-an-external-private-key">
 <span id="piv-personalization-import-key"></span><h2>Step 2b — import an external private key<a class="headerlink" href="#step-2b-import-an-external-private-key" title="Link to this heading"></a></h2>

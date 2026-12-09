@@ -167,9 +167,14 @@ contact-only (the <code class="docutils literal notranslate"><span class="pre">m
 NFC); administration works over both interfaces unless the applet’s
 contactless-administration lock is set, as it is on a card the remote
 service reinstalled.</p></li>
-<li><p><strong>A new certificate does not show in</strong> <code class="docutils literal notranslate"><span class="pre">certutil</span> <span class="pre">-scinfo</span></code> — Windows keeps
-the certificate it first enumerated from a card until the machine restarts;
-the import does not change the CHUID the cache is keyed to.</p></li>
+<li><p><strong>A new certificate does not show in</strong> <code class="docutils literal notranslate"><span class="pre">certutil</span> <span class="pre">-scinfo</span></code> — Windows can keep
+the certificate it first enumerated from a card, because the import does not
+change the CHUID the cache is keyed to. Pull the card out and put it back; if
+the old certificate is still listed, restart. Then delete the replaced
+certificate from the user’s Personal store
+(<a class="reference internal" href="piv/windows-logon-and-remote-desktop.html"><span class="doc">Windows logon &amp; Remote Desktop</span></a>).</p></li>
+<li><p><strong>Remote Desktop has no card, or its prompt does not offer it</strong> — see
+<a class="reference internal" href="piv/windows-logon-and-remote-desktop.html#windows-rdp-no-card"><span class="std std-ref">When Remote Desktop does not see the card</span></a>.</p></li>
 <li><p><strong>yubico-piv-tool sees nothing</strong> — pass your reader: <code class="docutils literal notranslate"><span class="pre">-r</span> <span class="pre">&lt;substring&gt;</span></code>.</p></li>
 <li><p><strong>Two readers hold a card</strong> — the CLI refuses to guess; pass <code class="docutils literal notranslate"><span class="pre">--reader</span></code>.</p></li>
 </ul>

@@ -234,9 +234,10 @@ handshake signature.</p></li>
 with an EC key the card produces no key container at all, so no certificate
 reaches the Windows store and nothing can be offered in the picker. This is a
 Windows driver property rather than a card one — it reproduces on a YubiKey,
-and P-384 behaves like P-256. Pass <code class="docutils literal notranslate"><span class="pre">--algorithm</span> <span class="pre">RSA2048</span></code> to
-<code class="docutils literal notranslate"><span class="pre">piv</span> <span class="pre">quickstart</span> <span class="pre">--profile</span> <span class="pre">ms-logon</span> <span class="pre">--slot</span> <span class="pre">9A</span></code> for this reason (the ECC
-default warns on that combination). See <a class="reference internal" href="windows-logon-and-remote-desktop.html"><span class="doc">Windows logon &amp; Remote Desktop</span></a> for the detail.</p></li>
+and P-384 behaves like P-256. For this reason
+<code class="docutils literal notranslate"><span class="pre">piv</span> <span class="pre">quickstart</span> <span class="pre">--profile</span> <span class="pre">ms-logon</span> <span class="pre">--slot</span> <span class="pre">9A</span></code> (and <code class="docutils literal notranslate"><span class="pre">ms-logon-nfc</span></code>)
+defaults to RSA-2048. See <a class="reference internal" href="windows-logon-and-remote-desktop.html"><span class="doc">Windows logon &amp; Remote Desktop</span></a> for
+the detail.</p></li>
 <li><p><strong>The card must not carry a Discovery Object container.</strong> No built-in profile
 creates one, so this only affects cards where <code class="docutils literal notranslate"><span class="pre">oid:</span> <span class="pre">7E</span></code> was added by hand.
 Such a card is rejected outright by the minidriver: nothing enumerates and
