@@ -71,17 +71,17 @@ html_copy_source = False  # and no _sources/*.rst.txt on the published site
 # math symbols (use ->, at least, ...). The em/en dashes and ellipses it handles.
 latex_documents = [("index", f"{repo_slug}.tex", product_name, author, "manual")]
 
-# Admonition icons drawn with pict2e: the fontawesome5 default needs texlive-fonts-extra.
+# Admonition icons in pict2e at fontawesome5's glyph sizes; that default needs texlive-fonts-extra.
 latex_elements = {
     "preamble": r"""
-\newcommand\cnxicon[1]{\begingroup\setlength{\unitlength}{1em}\linethickness{.09em}%
-  \begin{picture}(1,1)(0,.12)#1\end{picture}\endgroup}
-\newcommand\cnxnote{\cnxicon{\put(.5,.5){\circle{.9}}%
-  \put(.5,.5){\makebox(0,0){\sffamily\bfseries\small i}}}}
-\newcommand\cnxwarning{\cnxicon{\polygon(.03,.08)(.97,.08)(.5,.94)%
-  \put(.5,.4){\makebox(0,0){\sffamily\bfseries\small !}}}}
-\newcommand\cnximportant{\cnxicon{\put(.5,.5){\circle*{.9}}%
-  \put(.5,.5){\makebox(0,0){\color{white}\sffamily\bfseries\small !}}}}
+\newcommand\cnxicon[4]{\raisebox{-#3em}{\setlength{\unitlength}{1em}\linethickness{.09em}%
+  \begin{picture}(#1,#2)#4\end{picture}}}
+\newcommand\cnxnote{\cnxicon{1}{.968}{.109}{\put(.5,.484){\circle*{.9}}%
+  \put(.5,.484){\makebox(0,0){\color{white}\sffamily\bfseries\small i}}}}
+\newcommand\cnxwarning{\cnxicon{1.125}{1}{.125}{\polygon*(.06,.06)(1.065,.06)(.5625,.94)%
+  \put(.5625,.34){\makebox(0,0){\color{white}\sffamily\bfseries\footnotesize !}}}}
+\newcommand\cnximportant{\cnxicon{1}{.968}{.109}{\put(.5,.484){\circle*{.9}}\color{white}%
+  \put(.355,.294){\rule{.12em}{.38em}}\put(.525,.294){\rule{.12em}{.38em}}}}
 """,
     "sphinxsetup": (
         r"div.note_title-icon=\cnxnote, div.warning_title-icon=\cnxwarning, "
