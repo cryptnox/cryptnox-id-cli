@@ -45,7 +45,6 @@ def info(app: AppContext) -> None:
     def human(c: Console) -> None:
         c.print("[bold]PIV applet[/bold]")
         c.print(f"  AID:   {apt.aid_hex}")
-        c.print(f"  Label: {escape(str(apt.label))}")
         c.print(f"  URL:   {escape(str(apt.url))}")
         c.print(f"\n  Supported algorithms: {', '.join(supported)}")
         c.print(f"  Key slots: {', '.join(s.ref_hex for s in PIV_SLOTS)}")
@@ -186,7 +185,7 @@ def inventory(app: AppContext) -> None:
 
     def human(c: Console) -> None:
         ver = inv.version
-        title = f"{escape(ver.label)} {ver.version}" if ver else "PIV applet"
+        title = f"PIV applet {ver.version}" if ver else "PIV applet"
         c.print(f"[bold]{title}[/bold]")
         if inv.status:
             s = inv.status

@@ -239,7 +239,7 @@ def test_a_card_that_does_not_carry_the_requested_build_is_flagged(wired):
     assert payload["verified_locally"]["piv_build_matches"] is False
     assert "local verification failed: piv_build_matches" in result.stderr
     assert "does not carry the requested PIV applet FIPS-mode build" in result.stderr
-    assert "build with FIPS mode off (CryptnoxPIV-P71D600 2.0.0)" in result.stderr
+    assert "build with FIPS mode off (2.0.0)" in result.stderr
 
 
 def test_the_fips_mode_build_is_recognised(monkeypatch, mock_connection, wired):
@@ -286,7 +286,7 @@ def test_human_output_names_the_build_and_warns_about_what_fips_off_means(wired)
     text = " ".join(result.output.split())
     assert "reinstalled as the build with FIPS mode off" in text
     assert "a PIN shorter than 6 digits" in text
-    assert "PIV applet build: build with FIPS mode off (CryptnoxPIV-P71D600 2.0.0)" in text
+    assert "PIV applet build: build with FIPS mode off (2.0.0)" in text
     assert "piv_build_matches: match" in text
     assert "holds no FIPS 140-3 validation" in text
 

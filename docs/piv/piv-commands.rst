@@ -23,7 +23,7 @@ Inspection
 
 .. code-block:: text
 
-   piv info            applet AID/label, supported algorithms, key slots
+   piv info            applet AID/URL, supported algorithms, key slots
    piv status          lifecycle state, PIN/PUK status, object presence
    piv discover        the Discovery object (PIN usage policy)
    piv slots           key slots and which hold a certificate

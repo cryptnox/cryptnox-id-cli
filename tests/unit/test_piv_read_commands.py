@@ -121,7 +121,7 @@ def test_slots_and_info(card):
     as_json, human = run_both_modes(["piv", "info"])
     payload = json.loads(as_json.stdout)
     assert (payload["aid"], payload["label"]) == ("A000000308000010000100", "CryptnoxPIV")
-    assert "Label: CryptnoxPIV" in human.output
+    assert "Label:" not in human.output
     assert "Supported algorithms:" in human.output
 
 
@@ -149,12 +149,12 @@ def test_objects_list_and_read(card, tmp_path):
     [(b"Cryptnox[/x]PIV", b"http://x.test/a"), (b"Cryptnox[b]PIV[/b]", b"http://x.test/[b]a[/b]")],
     ids=["closing-tag", "bold"],
 )
-def test_info_prints_the_applet_label_and_url_as_written(card, label, url):
+def test_info_prints_the_url_as_written_and_not_the_label(card, label, url):
     card(select=apt(label, url))
     result = run(["piv", "info"])
     assert result.exit_code == 0, result.output
-    assert f"Label: {label.decode()}" in result.output
     assert f"URL:   {url.decode()}" in result.output
+    assert "Label:" not in result.output
 
 
 def test_dry_run_refuses_a_pin_protected_object_before_the_pin(monkeypatch, mock_connection):
