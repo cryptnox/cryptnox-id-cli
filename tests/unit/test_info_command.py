@@ -111,7 +111,7 @@ def test_personalized_card_shows_every_applet_detail(mock_connection, monkeypatc
     assert f"ATR: {WIRED_ATR}" in text
     assert "Serial: 01234567 (CPLC)" in text
     assert "UID: 4301012345670042 (CPLC)" in text
-    assert "CryptnoxPIV, PIN 3 tries left, finalized" in text
+    assert "PIV applet, PIN 3 tries left, finalized" in text
     assert "FIDO_2_0, U2F_V2" in text
     assert "CN=Device DEV-TEST-01" in text
     assert "PIV objects present: chuid, ccc, printed" in text
@@ -120,7 +120,7 @@ def test_personalized_card_shows_every_applet_detail(mock_connection, monkeypatc
 
 def test_a_pin_already_verified_shows_as_set(mock_connection, monkeypatch):
     _, text = _invoke(mock_connection, monkeypatch, *_personalized_contact(pin_answer="9000"))
-    assert "CryptnoxPIV, PIN set, finalized" in text
+    assert "PIV applet, PIN set, finalized" in text
 
 
 def test_contactless_card_shows_desfire_version_and_no_pin_detail(mock_connection, monkeypatch):
@@ -135,7 +135,7 @@ def test_contactless_card_shows_desfire_version_and_no_pin_detail(mock_connectio
 
     assert "Serial:" not in text and "UID: 4301" not in text
     assert "EV2 8192 B, UID 04112233445566" in text
-    assert "│ CryptnoxPIV │" in text
+    assert "│ PIV applet" in text
     assert "finalized" not in text
     assert "PIV objects present: none" in text
     assert "* PIN/PUK state not readable" in text
@@ -191,9 +191,10 @@ def test_the_genuineness_subject_is_printed_as_written(mock_connection, monkeypa
 @pytest.mark.parametrize(
     "label", [b"Cryptnox[/x]PIV", b"Cryptnox[b]PIV[/b]"], ids=["closing-tag", "bold"]
 )
-def test_the_piv_applet_label_is_printed_as_written(mock_connection, monkeypatch, label):
+def test_the_piv_applet_shows_a_generic_name_not_its_label(mock_connection, monkeypatch, label):
     aid = bytes.fromhex("A000000308000010000100")
     body = tlv.build(0x4F, aid) + tlv.build(0x79, tlv.build(0x4F, aid[:5])) + tlv.build(0x50, label)
     contact = _personalized_contact(apt=tlv.build(0x61, body).hex())
     _, text = _invoke(mock_connection, monkeypatch, *contact)
-    assert f"{label.decode()}, PIN 3 tries" in text
+    assert "PIV applet, PIN 3 tries" in text
+    assert label.decode() not in text

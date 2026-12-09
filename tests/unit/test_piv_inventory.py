@@ -199,7 +199,7 @@ def test_inventory_command_json_and_human(monkeypatch, mock_connection):
         "admin_key": "9B",
     }
     assert human.exit_code == 0, human.output
-    assert "CryptnoxPIV-P71D600-FIPS 2.0.0" in human.output
+    assert "PIV applet 2.0.0" in human.output
     assert "not finalized" in human.output
     assert "Key objects (5)" in human.output
     assert "Verifiers (2)" in human.output
@@ -230,9 +230,10 @@ def test_inventory_is_read_only_under_dry_run(monkeypatch, mock_connection):
 @pytest.mark.parametrize(
     "label", [b"Cryptnox[/x]PIV", b"Cryptnox[b]PIV[/b]"], ids=["closing-tag", "bold"]
 )
-def test_inventory_prints_the_version_label_as_written(monkeypatch, mock_connection, label):
+def test_inventory_shows_a_generic_name_not_the_version_label(monkeypatch, mock_connection, label):
     version = tlv.build(0x53, tlv.build(0x80, label) + bytes.fromhex("810102820100830100840100"))
     wire_session(monkeypatch, mock_connection("3B00", _exchanges(version=version.hex()), []))
     result = run(["piv", "inventory"])
     assert result.exit_code == 0, result.output
-    assert f"{label.decode()} 2.0.0" in result.output
+    assert "PIV applet 2.0.0" in result.output
+    assert label.decode() not in result.output

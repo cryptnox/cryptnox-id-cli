@@ -78,7 +78,8 @@ def command(app: AppContext) -> None:
         # PIV
         piv_detail = ""
         if state.piv_apt:
-            piv_detail = escape(state.piv_apt.label or "")
+            # Generic name: the label the card reports stays in the JSON output only.
+            piv_detail = "PIV applet"
             pin = state.piv_pin
             if pin and pin.configured:
                 piv_detail += ", PIN set" if pin.ok else f", PIN {pin.status_text}"

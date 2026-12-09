@@ -119,8 +119,8 @@ def build_text(build: object) -> str:
         return "not readable"
     flag = build.get("fips_mode")
     name = "not reported" if flag is None else BUILD_NAMES["fips" if flag else "fipsoff"]
-    label = " ".join(str(v) for v in (build.get("label"), build.get("version")) if v)
-    return f"{name} ({label})" if label else name
+    version = build.get("version")
+    return f"{name} ({version})" if version else name
 
 
 def inventory(card: Card) -> dict[str, object]:
