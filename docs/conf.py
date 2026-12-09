@@ -71,6 +71,24 @@ html_copy_source = False  # and no _sources/*.rst.txt on the published site
 # math symbols (use ->, at least, ...). The em/en dashes and ellipses it handles.
 latex_documents = [("index", f"{repo_slug}.tex", product_name, author, "manual")]
 
+# Admonition icons drawn with pict2e: the fontawesome5 default needs texlive-fonts-extra.
+latex_elements = {
+    "preamble": r"""
+\newcommand\cnxicon[1]{\begingroup\setlength{\unitlength}{1em}\linethickness{.09em}%
+  \begin{picture}(1,1)(0,.12)#1\end{picture}\endgroup}
+\newcommand\cnxnote{\cnxicon{\put(.5,.5){\circle{.9}}%
+  \put(.5,.5){\makebox(0,0){\sffamily\bfseries\small i}}}}
+\newcommand\cnxwarning{\cnxicon{\polygon(.03,.08)(.97,.08)(.5,.94)%
+  \put(.5,.4){\makebox(0,0){\sffamily\bfseries\small !}}}}
+\newcommand\cnximportant{\cnxicon{\put(.5,.5){\circle*{.9}}%
+  \put(.5,.5){\makebox(0,0){\color{white}\sffamily\bfseries\small !}}}}
+""",
+    "sphinxsetup": (
+        r"div.note_title-icon=\cnxnote, div.warning_title-icon=\cnxwarning, "
+        r"div.important_title-icon=\cnximportant"
+    ),
+}
+
 todo_include_todos = False  # .. todo:: blocks must never reach the published site
 
 rst_prolog = f"""
