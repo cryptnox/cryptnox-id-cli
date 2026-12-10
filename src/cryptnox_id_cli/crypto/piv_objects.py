@@ -64,10 +64,7 @@ def generate_ccc(card_id: bytes | None = None) -> bytes:
     )
 
 
-# PIN Usage Policy (SP 800-73-4 Part 1, Discovery Object tag 0x5F2F): first byte
-# 0x40 = the PIV Application PIN (key ref 0x80) is present; second byte 0x10 = it is
-# the primary PIN. We deliberately do NOT offer the Global PIN (first byte 0x20 /
-# second byte 0x20, key ref 0x00) -- see docs/adr/0001-piv-application-pin-not-global-pin.md.
+# Application PIN only, and primary: docs/adr/0001-piv-application-pin-not-global-pin.md
 _PIN_USAGE_APPLICATION_PRIMARY = b"\x40\x10"
 
 

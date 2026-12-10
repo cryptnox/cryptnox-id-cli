@@ -34,9 +34,7 @@ KEYREF_SECURE_MESSAGING = 0x04
 KEYREF_RETIRED_FIRST = 0x82
 KEYREF_RETIRED_LAST = 0x95
 
-# Verifier references. The PIV Application PIN (0x80) is the only cardholder PIN this
-# CLI provisions; the Global PIN (key ref 0x00) is intentionally not supported -- see
-# docs/adr/0001-piv-application-pin-not-global-pin.md.
+# No Global PIN (key reference 0x00): docs/adr/0001-piv-application-pin-not-global-pin.md
 REF_PIV_PIN = 0x80
 REF_PUK = 0x81
 
