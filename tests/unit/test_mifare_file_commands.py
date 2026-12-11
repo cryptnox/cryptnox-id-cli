@@ -330,7 +330,6 @@ def test_credit_and_debit_are_maced_and_committed(monkeypatch, verb, cmd, amount
 @pytest.mark.parametrize(
     ("verb", "cmd", "amount"), [("credit", df.CMD_CREDIT, 7), ("debit", df.CMD_DEBIT, 3)]
 )
-@pytest.mark.xfail(strict=True, reason="credit and debit always run in MAC mode")
 def test_credit_and_debit_on_a_full_mode_file_are_encrypted(monkeypatch, verb, cmd, amount):
     card, _ = _mac_card(monkeypatch, file_cls=FullFile, comm=df.COMM_FULL)
     args = ["--json", "mifare", "value", verb, "--aid", AID, "--file-id", "03"]
@@ -360,7 +359,6 @@ def test_record_write_appends_and_commits(monkeypatch, tmp_path, source):
     assert "Wrote a 8-byte record to 04 (committed)." in human.output
 
 
-@pytest.mark.xfail(strict=True, reason="record write always runs in MAC mode")
 def test_record_write_to_a_full_mode_file_is_encrypted(monkeypatch):
     card, _ = _mac_card(monkeypatch, file_cls=FullFile, comm=df.COMM_FULL)
     record = bytes(range(8))
@@ -481,7 +479,6 @@ class _CountsDisconnects(ResponseAdapter):
         ),
     ],
 )
-@pytest.mark.xfail(strict=True, reason="the session opens outside with")
 def test_a_value_command_closes_the_connection_when_it_fails(monkeypatch, answers, step):
     refuses = RecordingConn(([], 0x91, df.STATUS_AUTHENTICATION_ERROR))
     conn = _CountsDisconnects(refuses, answers=answers)

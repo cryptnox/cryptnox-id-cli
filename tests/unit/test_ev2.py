@@ -663,15 +663,6 @@ def test_value_get_reads_a_mac_mode_value_file(monkeypatch):
     assert '"value": 1234' in result.output
 
 
-def test_value_get_of_a_full_mode_value_file_fails(monkeypatch):
-    value = (1234).to_bytes(4, "little", signed=True)
-    wire_session(monkeypatch, _AnswersAfterAuth(lambda card: _full_answer(card, value), bytes(16)))
-    result = run(VALUE_GET)
-    assert result.exit_code == 1, result.output
-    assert "GetValue: expected 4 bytes, got 16" in result.output
-
-
-@pytest.mark.xfail(strict=True, reason="value get always reads in MAC mode")
 def test_value_get_decrypts_a_full_mode_value_file(monkeypatch):
     value = (1234).to_bytes(4, "little", signed=True)
     card = _AnswersAfterAuth(lambda card: _full_answer(card, value), bytes(16), df.COMM_FULL)

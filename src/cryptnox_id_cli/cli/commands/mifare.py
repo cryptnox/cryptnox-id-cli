@@ -14,6 +14,8 @@ from __future__ import annotations
 import contextlib
 import os
 import sys
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 import click
@@ -29,6 +31,7 @@ from cryptnox_id_cli.applets.mifare.ev1 import (
 )
 from cryptnox_id_cli.applets.mifare.ev2 import (
     Ev2Error,
+    Ev2Session,
     authenticate_ev2_first,
     change_file_settings,
     change_key_cross,
@@ -744,18 +747,56 @@ def value_create(
     )
 
 
-def _value_session(
-    app: AppContext, aid: str, file_id: str, key_no: int, zero_key: bool, key_env: str | None
-):
-    """Open a session, select the app, and EV2-authenticate; returns (dtx, ev2, file_no)."""
+def _file_is_full(dtx: DesfireTransport, file_no: int) -> bool:
+    """Ask before authenticating: MACed traffic to a FULL file fails or reads back ciphertext."""
+    try:
+        return dtx.file_comm_mode(file_no) == df.COMM_FULL
+    except df.DesfireError as exc:
+        if exc.status in (df.STATUS_PERMISSION_DENIED, df.STATUS_AUTHENTICATION_ERROR):
+            return False  # the application hides its file settings, so assume MAC
+        raise
+
+
+@dataclass
+class _FileChannel:
+    """An authenticated EV2 channel to one file, in that file's communication mode."""
+
+    dtx: DesfireTransport
+    ev2: Ev2Session
+    file_no: int
+    full: bool
+
+    def send(
+        self, cmd: int, data: bytes = b"", *, context: str, span: tuple[int, int] | None = None
+    ) -> bytes:
+        """The header (the file number, then offset and length for ``span``) goes in the
+        clear; ``data`` is MACed, or encrypted on a FULL file."""
+        if span is None:
+            header = bytes([self.file_no])
+        else:
+            header = self.dtx.data_header(self.file_no, *span)
+        if self.full:
+            return command_full(
+                self.dtx, self.ev2, cmd, header=header, plaintext=data, context=f"{context} (FULL)"
+            )
+        return command_macked(self.dtx, self.ev2, cmd, header + data, context=context)
+
+    def commit(self) -> None:
+        command_macked(self.dtx, self.ev2, df.CMD_COMMIT_TXN, context="CommitTransaction")
+
+
+@contextlib.contextmanager
+def _file_channel(
+    app: AppContext, aid: str, file_no: int, key_no: int, zero_key: bool, key_env: str | None
+) -> Iterator[_FileChannel]:
+    """Select the application, learn the file's communication mode, then EV2-authenticate."""
     aid_bytes = _aid3(aid)
-    file_no = int(file_id, 16)
     key = _resolve_aes_key(app, zero_key, key_env)
-    session = app.open_session()
-    dtx = DesfireTransport(session)
-    dtx.select_application(aid_bytes)
-    ev2 = authenticate_ev2_first(dtx, key_no, key)
-    return session, dtx, ev2, file_no
+    with app.open_session() as session:
+        dtx = DesfireTransport(session)
+        dtx.select_application(aid_bytes)
+        full = _file_is_full(dtx, file_no)
+        yield _FileChannel(dtx, authenticate_ev2_first(dtx, key_no, key), file_no, full)
 
 
 @value_group.command("get")
@@ -770,10 +811,10 @@ def _value_session(
 def value_get(
     app: AppContext, aid: str, file_id: str, key_no: int, zero_key: bool, key_env: str | None
 ) -> None:
-    """Read a value file's current value (EV2 MACed)."""
-    session, dtx, ev2, file_no = _value_session(app, aid, file_id, key_no, zero_key, key_env)
-    with session:
-        data = command_macked(dtx, ev2, df.CMD_GET_VALUE, bytes([file_no]), context="GetValue")
+    """Read a value file's current value (EV2 MACed, or decrypted when the file is FULL)."""
+    file_no = int(file_id, 16)
+    with _file_channel(app, aid, file_no, key_no, zero_key, key_env) as channel:
+        data = channel.send(df.CMD_GET_VALUE, context="GetValue")
     value = df.parse_value(data)
     app.out.result(
         {"aid": aid.upper(), "file": f"{file_no:02X}", "value": value},
@@ -782,10 +823,10 @@ def value_get(
 
 
 def _credit_debit(app, aid, file_id, amount, key_no, zero_key, key_env, *, cmd, verb):
-    session, dtx, ev2, file_no = _value_session(app, aid, file_id, key_no, zero_key, key_env)
-    with session:
-        command_macked(dtx, ev2, cmd, dtx.value_arg(file_no, amount), context=verb)
-        command_macked(dtx, ev2, df.CMD_COMMIT_TXN, context="CommitTransaction")
+    file_no = int(file_id, 16)
+    with _file_channel(app, aid, file_no, key_no, zero_key, key_env) as channel:
+        channel.send(cmd, amount.to_bytes(4, "little", signed=True), context=verb)
+        channel.commit()
     app.out.result(
         {"aid": aid.upper(), "file": f"{file_no:02X}", verb.lower(): amount, "committed": True},
         lambda c: c.print(
@@ -893,36 +934,20 @@ def record_write(
     zero_key: bool,
     key_env: str | None,
 ) -> None:
-    """Append a record (EV2 MACed) and commit the transaction."""
+    """Append a record (EV2 MACed, or encrypted when the file is FULL) and commit."""
     if bool(in_) == bool(data_hex):
         raise click.UsageError("provide exactly one of --in or --data")
     payload = Path(in_).read_bytes() if in_ else from_hex(data_hex or "")
-    session, dtx, ev2, file_no = _value_session(app, aid, file_id, key_no, zero_key, key_env)
-    with session:
-        command_macked(
-            dtx,
-            ev2,
-            df.CMD_WRITE_RECORD,
-            dtx.data_header(file_no, 0, len(payload)) + payload,
-            context="WriteRecord",
-        )
-        command_macked(dtx, ev2, df.CMD_COMMIT_TXN, context="CommitTransaction")
+    file_no = int(file_id, 16)
+    with _file_channel(app, aid, file_no, key_no, zero_key, key_env) as channel:
+        channel.send(df.CMD_WRITE_RECORD, payload, context="WriteRecord", span=(0, len(payload)))
+        channel.commit()
     app.out.result(
         {"aid": aid.upper(), "file": f"{file_no:02X}", "written": len(payload), "committed": True},
         lambda c: c.print(
             f"[green]Wrote a {len(payload)}-byte record[/green] to {file_no:02X} (committed)."
         ),
     )
-
-
-def _record_file_is_full(dtx: DesfireTransport, file_no: int) -> bool:
-    """Ask before authenticating: a FULL file's MACed answer looks like records."""
-    try:
-        return dtx.file_comm_mode(file_no) == df.COMM_FULL
-    except df.DesfireError as exc:
-        if exc.status in (df.STATUS_PERMISSION_DENIED, df.STATUS_AUTHENTICATION_ERROR):
-            return False  # the application hides its file settings, so assume MAC
-        raise
 
 
 @record_group.command("read")
@@ -947,21 +972,9 @@ def record_read(
     key_env: str | None,
 ) -> None:
     """Read records (EV2 MACed, or decrypted when the file is FULL)."""
-    aid_bytes = _aid3(aid)
     file_no = int(file_id, 16)
-    key = _resolve_aes_key(app, zero_key, key_env)
-    with app.open_session() as session:
-        dtx = DesfireTransport(session)
-        dtx.select_application(aid_bytes)
-        full = _record_file_is_full(dtx, file_no)
-        ev2 = authenticate_ev2_first(dtx, key_no, key)
-        header = dtx.data_header(file_no, offset, count)
-        if full:
-            data = command_full(
-                dtx, ev2, df.CMD_READ_RECORDS, header=header, context="ReadRecords (FULL)"
-            )
-        else:
-            data = command_macked(dtx, ev2, df.CMD_READ_RECORDS, header, context="ReadRecords")
+    with _file_channel(app, aid, file_no, key_no, zero_key, key_env) as channel:
+        data = channel.send(df.CMD_READ_RECORDS, context="ReadRecords", span=(offset, count))
     app.out.result(
         {
             "aid": aid.upper(),
@@ -987,17 +1000,14 @@ def record_read(
 def record_clear(
     app: AppContext, aid: str, file_id: str, key_no: int, zero_key: bool, key_env: str | None
 ) -> None:
-    """Clear all records (EV2 MACed) and commit."""
+    """Clear all records and commit."""
     file_no = int(file_id, 16)
     app.out.warn(f"this permanently erases ALL records in file {file_no:02X} of {aid.upper()}.")
     if not app.yes and not click.confirm(f"Clear record file {file_no:02X}?", default=False):
         raise click.Abort()
-    session, dtx, ev2, file_no = _value_session(app, aid, file_id, key_no, zero_key, key_env)
-    with session:
-        command_macked(
-            dtx, ev2, df.CMD_CLEAR_RECORD_FILE, bytes([file_no]), context="ClearRecordFile"
-        )
-        command_macked(dtx, ev2, df.CMD_COMMIT_TXN, context="CommitTransaction")
+    with _file_channel(app, aid, file_no, key_no, zero_key, key_env) as channel:
+        channel.send(df.CMD_CLEAR_RECORD_FILE, context="ClearRecordFile")
+        channel.commit()
     app.out.result(
         {"aid": aid.upper(), "file": f"{file_no:02X}", "cleared": True},
         lambda c: c.print(f"[green]Cleared record file {file_no:02X}[/green] (committed)."),

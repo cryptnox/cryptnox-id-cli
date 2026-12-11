@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `mifare record read` decrypts a record file in FULL communication mode instead of
   printing its ciphertext as the records.
+- `mifare record write`, `value get`, `value credit` and `value debit` work on a file in
+  FULL communication mode instead of failing on it.
 
 ## [1.3.0] - 2026-11-26
 

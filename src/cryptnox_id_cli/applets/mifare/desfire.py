@@ -359,11 +359,6 @@ class DesfireTransport:
         self.command(cmd, data, context=ctx)
 
     @staticmethod
-    def value_arg(file_no: int, amount: int) -> bytes:
-        """Credit/Debit argument: file number + signed 4-byte little-endian amount."""
-        return bytes([file_no]) + amount.to_bytes(4, "little", signed=True)
-
-    @staticmethod
     def data_header(file_no: int, offset: int, length: int) -> bytes:
         return bytes([file_no]) + offset.to_bytes(3, "little") + length.to_bytes(3, "little")
 
