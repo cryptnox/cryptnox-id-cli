@@ -241,7 +241,8 @@ transaction commit (issued by the CLI in the same authenticated session):</p>
 </pre></div>
 </div>
 <p>Reading an empty record file returns <code class="docutils literal notranslate"><span class="pre">BOUNDARY_ERROR</span> <span class="pre">(0xBE)</span></code> — expected, it
-simply has no records yet.</p>
+simply has no records yet. <code class="docutils literal notranslate"><span class="pre">record</span> <span class="pre">read</span></code> asks for the file’s communication mode
+first and decrypts a FULL-mode file.</p>
 </section>
 <section id="keys">
 <h2>Keys<a class="headerlink" href="#keys" title="Link to this heading"></a></h2>
