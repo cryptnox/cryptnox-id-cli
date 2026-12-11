@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `mifare record create --full` and `mifare value create --full` create the file in FULL
+  communication mode. Their JSON output carries `full`.
+
 ### Changed
 
 - Human-readable output from `info`, `piv info`, `piv inventory` and the remote build
@@ -19,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `mifare record read` decrypts a record file in FULL communication mode instead of
   printing its ciphertext as the records.
+- `mifare record write`, `value get`, `value credit` and `value debit` work on a file in
+  FULL communication mode instead of failing on it.
 
 ## [1.3.0] - 2026-11-26
 

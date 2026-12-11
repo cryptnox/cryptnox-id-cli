@@ -76,8 +76,7 @@ def test_create_value_file_frame():
     assert body[16] == 0x00  # limited credit
 
 
-def test_value_arg_and_parse_value():
-    assert DesfireTransport.value_arg(0x01, 50).hex().upper() == "0132000000"
+def test_parse_value():
     assert desfire.parse_value(bytes.fromhex("64000000")) == 100
     assert desfire.parse_value((-5).to_bytes(4, "little", signed=True)) == -5
     for answer in (b"\x01\x02", bytes(16)):

@@ -13,7 +13,7 @@ import json
 
 import pytest
 from _cardfakes import RecordingConn, ResponseAdapter, fake_tty, run, run_both_modes, wire_session
-from test_ev2 import RNDB, FakeEv2Card, full_answer
+from test_ev2 import RNDB, FakeEv2Card, file_settings, full_answer, full_command_data
 from test_mifare_commands import TI, Ev2Card
 
 from cryptnox_id_cli.applets.mifare import desfire as df
@@ -28,6 +28,7 @@ GET_AIDS = "906A000000"
 SELECT_APP = "905A00000301020300"
 GET_FILE_IDS = "906F000000"
 GET_KEY_SETTINGS = "9045000000"
+GET_FILE_SETTINGS_03 = "90F50000010300"
 GET_FILE_SETTINGS_04 = "90F50000010400"
 OK = (b"", 0x91, 0x00)
 
@@ -168,36 +169,54 @@ def test_files_create_standard(monkeypatch, full, comm_access, mode):
     assert f"Created standard file 02 (32 B, {mode})." in human.output
 
 
-def test_value_create_sends_the_limits_and_the_initial_value(monkeypatch):
+CREATE_MODES = [
+    pytest.param(False, df.COMM_MAC, "", id="mac"),
+    pytest.param(True, df.COMM_FULL, ", FULL", id="full"),
+]
+
+
+@pytest.mark.parametrize(("full", "comm", "shown"), CREATE_MODES)
+def test_value_create_sends_the_limits_and_the_initial_value(monkeypatch, full, comm, shown):
     conn = _recorder(monkeypatch)
     args = ["--yes", "mifare", "value", "create", "--aid", AID, "--file-id", "03"]
-    as_json, human = run_both_modes([*args, "--initial", "5", "--lower", "-10", "--upper", "100"])
-    assert json.loads(as_json.stdout) == {"aid": AID, "file": "03", "initial": 5, "created": True}
+    args += ["--initial", "5", "--lower", "-10", "--upper", "100", *(["--full"] if full else [])]
+    as_json, human = run_both_modes(args)
+    assert json.loads(as_json.stdout) == {
+        "aid": AID,
+        "file": "03",
+        "initial": 5,
+        "full": full,
+        "created": True,
+    }
     sent = conn.frames[1]
     assert sent[1] == df.CMD_CREATE_VALUE_FILE and sent[5] == 0x03
     body = sent[5 : 5 + sent[4]]
+    assert body[1] == comm
     lower, upper, value = (
         int.from_bytes(body[i : i + 4], "little", signed=True) for i in (4, 8, 12)
     )
     assert (lower, upper, value) == (-10, 100, 5)
-    assert "Created value file 03 (initial 5, limits -10..100)." in human.output
+    assert f"Created value file 03 (initial 5, limits -10..100{shown})." in human.output
 
 
+@pytest.mark.parametrize(("full", "comm", "shown"), CREATE_MODES)
 @pytest.mark.parametrize(
     ("cyclic", "cmd", "kind"), [(False, 0xC1, "linear"), (True, 0xC0, "cyclic")]
 )
-def test_record_create(monkeypatch, cyclic, cmd, kind):
+def test_record_create(monkeypatch, cyclic, cmd, kind, full, comm, shown):
     conn = _recorder(monkeypatch)
     args = ["--yes", "mifare", "record", "create", "--aid", AID, "--file-id", "04"]
     args += ["--record-size", "16", "--max-records", "5", *(["--cyclic"] if cyclic else [])]
-    as_json, human = run_both_modes(args)
+    as_json, human = run_both_modes([*args, *(["--full"] if full else [])])
     payload = json.loads(as_json.stdout)
     assert (payload["kind"], payload["record_size"], payload["max_records"]) == (kind, 16, 5)
+    assert payload["full"] is full
     sent = conn.frames[1]
     assert sent[1] == cmd and sent[5] == 0x04
     body = sent[5 : 5 + sent[4]]
+    assert body[1] == comm
     assert body[4:7] == (16).to_bytes(3, "little") and body[7:10] == (5).to_bytes(3, "little")
-    assert f"Created {kind} record file 04 (5 x 16 B)." in human.output
+    assert f"Created {kind} record file 04 (5 x 16 B{shown})." in human.output
 
 
 @pytest.mark.parametrize(
@@ -265,30 +284,44 @@ class MacFile:
         return self.records if cmd == df.CMD_READ_RECORDS else b""
 
 
-class FullRecordFile(MacFile):
-    """A FULL-mode record file: the records go back encrypted, the MAC covers the ciphertext."""
+INTEGRITY_ERROR = 0x1E
+
+
+class FullFile(MacFile):
+    """A FULL-mode file: decrypts the data after each command header, encrypts read answers."""
+
+    HEADER_LEN = {df.CMD_WRITE_RECORD: 7, df.CMD_CREDIT: 1, df.CMD_DEBIT: 1}
+
+    def __init__(self, k_enc: bytes, k_mac: bytes, ti: bytes, records: bytes = b"") -> None:
+        super().__init__(k_enc, k_mac, ti, records)
+        self.plain: list[tuple[int, bytes]] = []
+
+    def transmit(self, raw: bytes):
+        cmd, body = raw[1], raw[5 : 5 + raw[4]] if len(raw) > 5 else b""
+        enc = body[self.HEADER_LEN.get(cmd, len(body)) : -8]
+        if len(enc) % 16:
+            return [], 0x91, df.STATUS_LENGTH_ERROR  # data sent in the clear
+        if enc:
+            unpadded = full_command_data(self.s, enc).rstrip(b"\x00")
+            if not unpadded.endswith(b"\x80"):
+                return [], 0x91, INTEGRITY_ERROR
+            self.plain.append((cmd, unpadded[:-1]))
+        return super().transmit(raw)
 
     def answer(self, cmd: int) -> bytes:
-        return full_answer(self.s, self.records)
+        return full_answer(self.s, self.records) if cmd == df.CMD_READ_RECORDS else b""
 
 
 def _mac_card(
-    monkeypatch, records: bytes = b"", answers=None, file_cls=MacFile
+    monkeypatch, records: bytes = b"", answers=None, file_cls=MacFile, comm=df.COMM_MAC
 ) -> tuple[Ev2Card, ResponseAdapter]:
-    card = Ev2Card(bytes(16), lambda k_enc, k_mac, ti: file_cls(k_enc, k_mac, ti, records))
+    def make_sm(k_enc, k_mac, ti):
+        return file_cls(k_enc, k_mac, ti, records)
+
+    card = Ev2Card(bytes(16), make_sm, comm=comm)
     conn = ResponseAdapter(card, answers=answers)
     wire_session(monkeypatch, conn)
     return card, conn
-
-
-LINEAR_RECORD_FILE = 0x03
-
-
-def _record_settings(comm: int) -> tuple[bytes, int, int]:
-    record_size, max_records, held = 16, 4, 1
-    sizes = b"".join(n.to_bytes(3, "little") for n in (record_size, max_records, held))
-    access = bytes(2)
-    return bytes([LINEAR_RECORD_FILE, comm]) + access + sizes, 0x91, 0x00
 
 
 @pytest.mark.parametrize(
@@ -312,6 +345,20 @@ def test_credit_and_debit_are_maced_and_committed(monkeypatch, verb, cmd, amount
     assert f"{verb.capitalize()} {amount} on value file 03 (committed)." in human.output
 
 
+@pytest.mark.parametrize(
+    ("verb", "cmd", "amount"), [("credit", df.CMD_CREDIT, 7), ("debit", df.CMD_DEBIT, 3)]
+)
+def test_credit_and_debit_on_a_full_mode_file_are_encrypted(monkeypatch, verb, cmd, amount):
+    card, _ = _mac_card(monkeypatch, file_cls=FullFile, comm=df.COMM_FULL)
+    args = ["--json", "mifare", "value", verb, "--aid", AID, "--file-id", "03"]
+    result = run([*args, "--amount", str(amount), "--zero-key"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {"aid": AID, "file": "03", verb: amount, "committed": True}
+    session = card.sessions[0]
+    assert session.plain == [(cmd, amount.to_bytes(4, "little", signed=True))]
+    assert [sent for sent, _ in session.received] == [cmd, df.CMD_COMMIT_TXN]
+
+
 @pytest.mark.parametrize("source", ["data", "file"])
 def test_record_write_appends_and_commits(monkeypatch, tmp_path, source):
     card, _ = _mac_card(monkeypatch)
@@ -330,6 +377,29 @@ def test_record_write_appends_and_commits(monkeypatch, tmp_path, source):
     assert "Wrote a 8-byte record to 04 (committed)." in human.output
 
 
+def test_record_write_to_a_full_mode_file_is_encrypted(monkeypatch):
+    card, _ = _mac_card(monkeypatch, file_cls=FullFile, comm=df.COMM_FULL)
+    record = bytes(range(8))
+    args = ["--json", "mifare", "record", "write", "--aid", AID, "--file-id", "04"]
+    result = run([*args, "--data", record.hex(), "--zero-key"])
+    assert result.exit_code == 0, result.output
+    session = card.sessions[0]
+    assert session.plain == [(df.CMD_WRITE_RECORD, record)]
+    assert session.received[0][1][:7] == df.DesfireTransport.data_header(4, 0, len(record))
+    assert [sent for sent, _ in session.received] == [df.CMD_WRITE_RECORD, df.CMD_COMMIT_TXN]
+
+
+def test_record_clear_of_a_full_mode_file_is_committed(monkeypatch):
+    card, _ = _mac_card(monkeypatch, file_cls=FullFile, comm=df.COMM_FULL)
+    args = ["--json", "--yes", "mifare", "record", "clear", "--aid", AID, "--file-id", "04"]
+    result = run([*args, "--zero-key"])
+    assert result.exit_code == 0, result.output
+    assert card.sessions[0].received == [
+        (df.CMD_CLEAR_RECORD_FILE, b"\x04"),
+        (df.CMD_COMMIT_TXN, b""),
+    ]
+
+
 def test_record_write_needs_exactly_one_source(monkeypatch, tmp_path):
     _mac_card(monkeypatch)
     args = ["mifare", "record", "write", "--aid", AID, "--file-id", "04", "--zero-key"]
@@ -345,7 +415,7 @@ def test_record_write_needs_exactly_one_source(monkeypatch, tmp_path):
 @pytest.mark.parametrize("comm", [0x00, df.COMM_MAC, 0x02], ids=["plain", "mac", "plain-alt"])
 def test_record_read_returns_the_records(monkeypatch, comm):
     records = bytes(range(0x10, 0x20))
-    card, _ = _mac_card(monkeypatch, records, {GET_FILE_SETTINGS_04: _record_settings(comm)})
+    card, _ = _mac_card(monkeypatch, records, comm=comm)
     args = [
         "mifare",
         "record",
@@ -373,8 +443,7 @@ READ_RECORDS = ["mifare", "record", "read", "--aid", AID, "--file-id", "04", "--
 
 def test_record_read_decrypts_a_full_mode_file(monkeypatch):
     records = b"RECORD-PLAINTEXT"
-    answers = {GET_FILE_SETTINGS_04: _record_settings(df.COMM_FULL)}
-    _, conn = _mac_card(monkeypatch, records, answers, FullRecordFile)
+    _, conn = _mac_card(monkeypatch, records, file_cls=FullFile, comm=df.COMM_FULL)
     as_json, human = run_both_modes(READ_RECORDS)
     assert json.loads(as_json.stdout)["hex"] == records.hex().upper()
     assert f"records of 04 (16 B): {records.hex().upper()}" in human.output
@@ -402,6 +471,42 @@ def test_record_read_stops_on_file_settings_it_cannot_use(monkeypatch, answer, c
     result = run(["--json", *READ_RECORDS])
     assert result.exit_code == code, result.output
     assert message in result.stdout
+
+
+class _CountsDisconnects(ResponseAdapter):
+    def __init__(self, card, answers) -> None:
+        super().__init__(card, answers=answers)
+        self.disconnects = 0
+
+    def disconnect(self) -> None:
+        self.disconnects += 1
+
+
+@pytest.mark.parametrize(
+    ("answers", "step"),
+    [
+        pytest.param(
+            {SELECT_APP: (b"", 0x91, df.STATUS_APPLICATION_NOT_FOUND)},
+            "SelectApplication",
+            id="select",
+        ),
+        pytest.param(
+            {SELECT_APP: OK, GET_FILE_SETTINGS_03: (file_settings(df.COMM_MAC), 0x91, 0x00)},
+            "AuthenticateEV2First",
+            id="authenticate",
+        ),
+    ],
+)
+def test_a_value_command_closes_the_connection_when_it_fails(monkeypatch, answers, step):
+    refuses = RecordingConn(([], 0x91, df.STATUS_AUTHENTICATION_ERROR))
+    conn = _CountsDisconnects(refuses, answers=answers)
+    wire_session(monkeypatch, conn)
+    result = run(
+        ["--json", "mifare", "value", "get", "--aid", AID, "--file-id", "03", "--zero-key"]
+    )
+    assert result.exit_code == df.DesfireError.exit_code, result.output
+    assert f"{step}: DESFire status" in result.stdout
+    assert conn.disconnects == 1
 
 
 def test_a_maced_command_the_card_refuses_surfaces_its_status(monkeypatch):
