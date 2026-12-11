@@ -191,12 +191,12 @@ mifare read                   read data (plain for free-read; --full for encrypt
 </section>
 <section id="value-and-record-files">
 <h2>Value and record files<a class="headerlink" href="#value-and-record-files" title="Link to this heading"></a></h2>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>mifare value create    create a value file (bounded signed counter)
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>mifare value create    create a value file (bounded signed counter; MAC/FULL)
 mifare value get       read the current value
 mifare value credit    add to the value (commits the transaction)
 mifare value debit     subtract from the value (commits the transaction)
 
-mifare record create   create a linear or cyclic record file
+mifare record create   create a linear or cyclic record file (MAC/FULL)
 mifare record write    append a record (commits)
 mifare record read     read records
 mifare record clear    clear the record file (commits)
