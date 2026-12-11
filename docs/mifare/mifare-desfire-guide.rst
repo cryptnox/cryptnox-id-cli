@@ -157,7 +157,8 @@ reports EV1 or EV2. The
 ``sdm setup`` creates the file with the SDM option enabled (an EV3 file-creation
 property), writes the URL template, and configures UID + read-counter mirroring
 with the application's key 2 encrypting the mirrored data and key 1 keyed into
-the MAC. ``sdm read`` plays verification backend: it decrypts the mirror,
+the MAC. The file stays free to read and is writable only with application key 0.
+``sdm read`` plays verification backend: it decrypts the mirror,
 checks the MAC, and reports the UID and read counter. Configuration and
 verification follow the public NXP application note AN12196.
 

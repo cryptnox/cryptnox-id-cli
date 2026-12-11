@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Cryptnox SA
 # SPDX-License-Identifier: LGPL-3.0-only OR LicenseRef-Commercial
 
-"""``mifare keys change``, ``mifare read`` and ``mifare sdm read`` through the session seam."""
+"""``mifare keys change``, ``mifare read``, ``mifare sdm read`` and ``mifare sdm setup`` through
+the session seam."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import pytest
 from _cardfakes import ResponseAdapter, run, run_both_modes, wire_session
 from test_ev2 import RNDB, ChangeKeyCard, FakeEv2Card, FullCard
 
+from cryptnox_id_cli.applets.mifare import desfire as df
 from cryptnox_id_cli.applets.mifare import ev2
 
 TI = bytes.fromhex("A1B2C3D4")
@@ -218,3 +220,33 @@ def test_sdm_read_prints_the_ndef_text_as_written(monkeypatch, tail):
     result = run(["mifare", "sdm", "read", "--aid", "010203", "--file-id", "02"])
     assert result.exit_code == 0, result.output
     assert f"NDEF: {SDM_URL}{tail}" in result.stdout
+
+
+READ_FREE_ELSE_KEY_0 = bytes.fromhex("00E0")
+
+
+class SdmSetupCard(Ev2Card):
+    """An EV3 that accepts the plain setup commands and decrypts ChangeFileSettings."""
+
+    def __init__(self) -> None:
+        super().__init__(bytes(16), ChangeKeyCard)
+
+    def transmit(self, apdu):
+        cmd = bytes(apdu)[1]
+        if cmd == df.CMD_GET_VERSION:
+            return list(bytes.fromhex(EV3_VERSION)), 0x91, 0x00
+        if cmd in (df.CMD_CREATE_STD_DATA_FILE, df.CMD_WRITE_DATA):
+            return [], 0x91, 0x00
+        return super().transmit(apdu)
+
+
+def test_sdm_setup_leaves_the_file_free_to_read_and_writable_only_with_key_0(monkeypatch):
+    card = SdmSetupCard()
+    wire_session(monkeypatch, ResponseAdapter(card))
+    args = ["--yes", "mifare", "sdm", "setup", "--aid", "010203", "--file-id", "02"]
+    result = run([*args, "--zero-key"])
+    assert result.exit_code == 0, result.output
+    (change_file_settings,) = card.sessions
+    file_option, access = change_file_settings.key_data[0], change_file_settings.key_data[1:3]
+    assert file_option == 0x40
+    assert access == READ_FREE_ELSE_KEY_0
