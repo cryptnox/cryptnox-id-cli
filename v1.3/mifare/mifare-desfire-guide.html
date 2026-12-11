@@ -285,7 +285,8 @@ reports EV1 or EV2. The
 <p><code class="docutils literal notranslate"><span class="pre">sdm</span> <span class="pre">setup</span></code> creates the file with the SDM option enabled (an EV3 file-creation
 property), writes the URL template, and configures UID + read-counter mirroring
 with the application’s key 2 encrypting the mirrored data and key 1 keyed into
-the MAC. <code class="docutils literal notranslate"><span class="pre">sdm</span> <span class="pre">read</span></code> plays verification backend: it decrypts the mirror,
+the MAC. The file stays free to read and is writable only with application key 0.
+<code class="docutils literal notranslate"><span class="pre">sdm</span> <span class="pre">read</span></code> plays verification backend: it decrypts the mirror,
 checks the MAC, and reports the UID and read counter. Configuration and
 verification follow the public NXP application note AN12196.</p>
 <p>For production, rotate keys 1 and 2 away from the factory zero key first and
