@@ -10,7 +10,7 @@ import json
 
 import pytest
 from _cardfakes import ResponseAdapter, run, run_both_modes, wire_session
-from test_ev2 import RNDB, ChangeKeyCard, FakeEv2Card, FullCard
+from test_ev2 import RNDB, ChangeKeyCard, FakeEv2Card, FullCard, file_settings
 
 from cryptnox_id_cli.applets.mifare import desfire as df
 from cryptnox_id_cli.applets.mifare import ev2
@@ -22,15 +22,19 @@ FILE_DATA = bytes(range(0xA0, 0xB4))  # 20 bytes
 
 
 class Ev2Card:
-    """SelectApplication and AuthenticateEV2First in front of a secure-messaging double.
+    """SelectApplication, GetFileSettings and AuthenticateEV2First in front of a
+    secure-messaging double.
 
     Each authentication starts a new ``make_sm`` session, collected in ``sessions``; the
     one after the first uses ``next_key``, the key a same-key ChangeKey installed.
     """
 
-    def __init__(self, key: bytes, make_sm, next_key: bytes | None = None) -> None:
+    def __init__(
+        self, key: bytes, make_sm, next_key: bytes | None = None, *, comm: int = df.COMM_MAC
+    ) -> None:
         self.keys = [key, next_key or key]
         self.make_sm = make_sm
+        self.comm = comm
         self.sessions: list = []
         self.auth: FakeEv2Card | None = None
 
@@ -38,6 +42,8 @@ class Ev2Card:
         raw = bytes(apdu)
         if raw[1] == 0x5A:
             return [], 0x91, 0x00
+        if raw[1] == df.CMD_GET_FILE_SETTINGS:
+            return list(file_settings(self.comm)), 0x91, 0x00
         if raw[1] == ev2.CMD_AUTHENTICATE_EV2_FIRST:
             key = self.keys[min(len(self.sessions), 1)]
             self.auth = FakeEv2Card(key, RNDB, TI)

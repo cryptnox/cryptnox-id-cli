@@ -189,6 +189,11 @@ class ChainCard:
         pass
 
 
+def full_command_data(s: ev2.Ev2Session, enc: bytes) -> bytes:
+    """Decrypt FULL-mode command data as the card does, before the counter advances."""
+    return ev2._aes_cbc_iv(s.k_enc, ev2._full_iv(s, (0xA5, 0x5A)), enc, encrypt=False)
+
+
 def full_answer(s: ev2.Ev2Session, data: bytes) -> bytes:
     """Encrypt ``data`` as the card answers in FULL mode; call after the counter advanced."""
     iv = ev2._full_iv(s, (0x5A, 0xA5))
@@ -212,10 +217,7 @@ class FullCard:
         offset = int.from_bytes(header[1:4], "little")
         length = int.from_bytes(header[4:7], "little")
         if cmd == df.CMD_WRITE_DATA:
-            enc = macked[7:]
-            plain = ev2._aes_cbc_iv(
-                self.s.k_enc, ev2._full_iv(self.s, (0xA5, 0x5A)), enc, encrypt=False
-            )
+            plain = full_command_data(self.s, macked[7:])
             self.store[offset : offset + length] = plain[:length]
             self.s.cmd_ctr += 1
             return list(self.s.response_mac(0x00, b"")), 0x91, 0x00
@@ -245,9 +247,7 @@ class ChangeKeyCard:
         macked, mact = raw[5 : 5 + lc][:-8], raw[5 : 5 + lc][-8:]
         assert self.s.command_mac(cmd, macked) == mact
         enc = macked[1:]  # header is the 1-byte key number; the rest is encrypted KeyData
-        self.key_data = ev2._aes_cbc_iv(
-            self.s.k_enc, ev2._full_iv(self.s, (0xA5, 0x5A)), enc, encrypt=False
-        )
+        self.key_data = full_command_data(self.s, enc)
         self.s.cmd_ctr += 1
         return list(self.s.response_mac(0x00, b"")), 0x91, 0x00
 
@@ -616,18 +616,27 @@ def test_full_read_refuses_what_is_not_padded_ciphertext_of_the_length(answer, l
         _full_read(answer, length)
 
 
+def file_settings(comm: int) -> bytes:
+    """A GetFileSettings answer in ``comm`` mode; the CLI reads only the mode."""
+    std_data_file, key_0_for_all, size = 0x00, bytes(2), (32).to_bytes(3, "little")
+    return bytes([std_data_file, comm]) + key_0_for_all + size
+
+
 class _AnswersAfterAuth(FakeEv2Card):
     """Authenticates for real, then answers the next command with ``answer(card_side)``."""
 
-    def __init__(self, answer, key: bytes) -> None:
+    def __init__(self, answer, key: bytes, comm: int = df.COMM_MAC) -> None:
         super().__init__(key, RNDB, ti=bytes.fromhex("A1B2C3D4"))
         self.answer = answer
+        self.comm = comm
 
     def transmit(self, apdu):
-        if bytes(apdu)[1] in (ev2.CMD_AUTHENTICATE_EV2_FIRST, ev2.CMD_ADDITIONAL_FRAME):
+        cmd = bytes(apdu)[1]
+        if cmd in (ev2.CMD_AUTHENTICATE_EV2_FIRST, ev2.CMD_ADDITIONAL_FRAME):
             return super().transmit(apdu)
         if self.rnda is None:
-            return [], 0x91, 0x00
+            settings = file_settings(self.comm) if cmd == df.CMD_GET_FILE_SETTINGS else b""
+            return list(settings), 0x91, 0x00
         k_enc, k_mac = ev2.derive_session_keys(self.key, self.rnda, self.rndb)
         return list(self.answer(_card_side(k_enc, k_mac, self.ti))), 0x91, 0x00
 
@@ -660,6 +669,16 @@ def test_value_get_of_a_full_mode_value_file_fails(monkeypatch):
     result = run(VALUE_GET)
     assert result.exit_code == 1, result.output
     assert "GetValue: expected 4 bytes, got 16" in result.output
+
+
+@pytest.mark.xfail(strict=True, reason="value get always reads in MAC mode")
+def test_value_get_decrypts_a_full_mode_value_file(monkeypatch):
+    value = (1234).to_bytes(4, "little", signed=True)
+    card = _AnswersAfterAuth(lambda card: _full_answer(card, value), bytes(16), df.COMM_FULL)
+    wire_session(monkeypatch, card)
+    result = run(VALUE_GET)
+    assert result.exit_code == 0, result.output
+    assert '"value": 1234' in result.output
 
 
 ZERO_KEY_READ = ["mifare", "read", "--aid", "010203", "--file-id", "01", "--full", "--length", "20"]
