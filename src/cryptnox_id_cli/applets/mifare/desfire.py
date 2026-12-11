@@ -49,6 +49,11 @@ STATUS_OK = 0x00
 STATUS_ADDITIONAL_FRAME = 0xAF
 STATUS_LENGTH_ERROR = 0x7E  # card rejected the command/payload length
 STATUS_APPLICATION_NOT_FOUND = 0xA0
+STATUS_PERMISSION_DENIED = 0x9D
+STATUS_AUTHENTICATION_ERROR = 0xAE
+
+COMM_MAC = 0x01
+COMM_FULL = 0x03
 
 _STATUS = {
     0x00: "OPERATION_OK",
@@ -263,6 +268,13 @@ class DesfireTransport:
         if len(data) < 2:
             raise CryptnoxError(f"GetKeySettings: response too short ({len(data)} bytes)")
         return data[0], data[1] & 0xC0, data[1] & 0x0F
+
+    def file_comm_mode(self, file_no: int) -> int:
+        """GetFileSettings in plain: the file's communication mode (``COMM_FULL`` = encrypted)."""
+        data = self.command(CMD_GET_FILE_SETTINGS, bytes([file_no]), context="GetFileSettings")
+        if len(data) < 4:
+            raise CryptnoxError(f"GetFileSettings: response too short ({len(data)} bytes)")
+        return data[1] & 0x03
 
     # -- write operations (plain comm; MACed variants live in ev2.py) ------- #
     def create_application(

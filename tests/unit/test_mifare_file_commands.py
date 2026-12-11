@@ -13,7 +13,7 @@ import json
 
 import pytest
 from _cardfakes import RecordingConn, ResponseAdapter, fake_tty, run, run_both_modes, wire_session
-from test_ev2 import RNDB, FakeEv2Card
+from test_ev2 import RNDB, FakeEv2Card, full_answer
 from test_mifare_commands import TI, Ev2Card
 
 from cryptnox_id_cli.applets.mifare import desfire as df
@@ -28,6 +28,7 @@ GET_AIDS = "906A000000"
 SELECT_APP = "905A00000301020300"
 GET_FILE_IDS = "906F000000"
 GET_KEY_SETTINGS = "9045000000"
+GET_FILE_SETTINGS_04 = "90F50000010400"
 OK = (b"", 0x91, 0x00)
 
 
@@ -257,21 +258,44 @@ class MacFile:
             return [], 0x91, 0x1E
         self.received.append((cmd, data))
         self.s.cmd_ctr += 1
-        reply = self.records if cmd == df.CMD_READ_RECORDS else b""
+        reply = self.answer(cmd)
         return list(reply + self.s.response_mac(0x00, reply)), 0x91, 0x00
 
+    def answer(self, cmd: int) -> bytes:
+        return self.records if cmd == df.CMD_READ_RECORDS else b""
 
-def _mac_card(monkeypatch, records: bytes = b"") -> Ev2Card:
-    card = Ev2Card(bytes(16), lambda k_enc, k_mac, ti: MacFile(k_enc, k_mac, ti, records))
-    wire_session(monkeypatch, ResponseAdapter(card))
-    return card
+
+class FullRecordFile(MacFile):
+    """A FULL-mode record file: the records go back encrypted, the MAC covers the ciphertext."""
+
+    def answer(self, cmd: int) -> bytes:
+        return full_answer(self.s, self.records)
+
+
+def _mac_card(
+    monkeypatch, records: bytes = b"", answers=None, file_cls=MacFile
+) -> tuple[Ev2Card, ResponseAdapter]:
+    card = Ev2Card(bytes(16), lambda k_enc, k_mac, ti: file_cls(k_enc, k_mac, ti, records))
+    conn = ResponseAdapter(card, answers=answers)
+    wire_session(monkeypatch, conn)
+    return card, conn
+
+
+LINEAR_RECORD_FILE = 0x03
+
+
+def _record_settings(comm: int) -> tuple[bytes, int, int]:
+    record_size, max_records, held = 16, 4, 1
+    sizes = b"".join(n.to_bytes(3, "little") for n in (record_size, max_records, held))
+    access = bytes(2)
+    return bytes([LINEAR_RECORD_FILE, comm]) + access + sizes, 0x91, 0x00
 
 
 @pytest.mark.parametrize(
     ("verb", "cmd", "amount"), [("credit", df.CMD_CREDIT, 7), ("debit", df.CMD_DEBIT, 3)]
 )
 def test_credit_and_debit_are_maced_and_committed(monkeypatch, verb, cmd, amount):
-    card = _mac_card(monkeypatch)
+    card, _ = _mac_card(monkeypatch)
     args = ["mifare", "value", verb, "--aid", AID, "--file-id", "03", "--amount", str(amount)]
     as_json, human = run_both_modes([*args, "--zero-key"])
     assert json.loads(as_json.stdout) == {
@@ -290,7 +314,7 @@ def test_credit_and_debit_are_maced_and_committed(monkeypatch, verb, cmd, amount
 
 @pytest.mark.parametrize("source", ["data", "file"])
 def test_record_write_appends_and_commits(monkeypatch, tmp_path, source):
-    card = _mac_card(monkeypatch)
+    card, _ = _mac_card(monkeypatch)
     record = bytes(range(8))
     path = tmp_path / "rec.bin"
     path.write_bytes(record)
@@ -318,9 +342,10 @@ def test_record_write_needs_exactly_one_source(monkeypatch, tmp_path):
     )
 
 
-def test_record_read_returns_the_records(monkeypatch):
+@pytest.mark.parametrize("comm", [0x00, df.COMM_MAC, 0x02], ids=["plain", "mac", "plain-alt"])
+def test_record_read_returns_the_records(monkeypatch, comm):
     records = bytes(range(0x10, 0x20))
-    card = _mac_card(monkeypatch, records)
+    card, _ = _mac_card(monkeypatch, records, {GET_FILE_SETTINGS_04: _record_settings(comm)})
     args = [
         "mifare",
         "record",
@@ -341,6 +366,42 @@ def test_record_read_returns_the_records(monkeypatch):
         (df.CMD_READ_RECORDS, df.DesfireTransport.data_header(4, 1, 2))
     ]
     assert f"records of 04 (16 B): {records.hex().upper()}" in human.output
+
+
+READ_RECORDS = ["mifare", "record", "read", "--aid", AID, "--file-id", "04", "--zero-key"]
+
+
+def test_record_read_decrypts_a_full_mode_file(monkeypatch):
+    records = b"RECORD-PLAINTEXT"
+    answers = {GET_FILE_SETTINGS_04: _record_settings(df.COMM_FULL)}
+    _, conn = _mac_card(monkeypatch, records, answers, FullRecordFile)
+    as_json, human = run_both_modes(READ_RECORDS)
+    assert json.loads(as_json.stdout)["hex"] == records.hex().upper()
+    assert f"records of 04 (16 B): {records.hex().upper()}" in human.output
+    sent = [command[:4] for command in conn.log]
+    assert sent.index("90F5") < sent.index(f"90{ev2.CMD_AUTHENTICATE_EV2_FIRST:02X}")
+
+
+@pytest.mark.parametrize("refusal", [0x9D, 0xAE], ids=["permission-denied", "authentication"])
+def test_record_read_stays_maced_when_the_card_hides_the_file_settings(monkeypatch, refusal):
+    records = bytes(range(16))
+    _mac_card(monkeypatch, records, {GET_FILE_SETTINGS_04: (b"", 0x91, refusal)})
+    assert json.loads(run(["--json", *READ_RECORDS]).stdout)["hex"] == records.hex().upper()
+
+
+@pytest.mark.parametrize(
+    ("answer", "code", "message"),
+    [
+        ((b"", 0x91, 0xF0), df.DesfireError.exit_code, "FILE_NOT_FOUND"),
+        ((b"\x03\x03\x00", 0x91, 0x00), 1, "GetFileSettings: response too short (3 bytes)"),
+    ],
+    ids=["file-not-found", "short-answer"],
+)
+def test_record_read_stops_on_file_settings_it_cannot_use(monkeypatch, answer, code, message):
+    _mac_card(monkeypatch, bytes(16), {GET_FILE_SETTINGS_04: answer})
+    result = run(["--json", *READ_RECORDS])
+    assert result.exit_code == code, result.output
+    assert message in result.stdout
 
 
 def test_a_maced_command_the_card_refuses_surfaces_its_status(monkeypatch):

@@ -444,7 +444,7 @@ def files_create_standard(app: AppContext, aid: str, file_id: str, size: int, fu
     With --full: encrypted (FULL) comm, key-0 for both read and write."""
     aid_bytes = _aid3(aid)
     file_no = int(file_id, 16)
-    comm, access = (0x03, 0x0000) if full else (0x01, 0xE000)
+    comm, access = (df.COMM_FULL, 0x0000) if full else (df.COMM_MAC, 0xE000)
     app.out.warn("this modifies the DESFire file system.")
     if not app.yes and not click.confirm(
         f"Create file {file_no:02X} ({size} B) in {aid.upper()}?", default=False
@@ -915,6 +915,16 @@ def record_write(
     )
 
 
+def _record_file_is_full(dtx: DesfireTransport, file_no: int) -> bool:
+    """Ask before authenticating: a FULL file's MACed answer looks like records."""
+    try:
+        return dtx.file_comm_mode(file_no) == df.COMM_FULL
+    except df.DesfireError as exc:
+        if exc.status in (df.STATUS_PERMISSION_DENIED, df.STATUS_AUTHENTICATION_ERROR):
+            return False  # the application hides its file settings, so assume MAC
+        raise
+
+
 @record_group.command("read")
 @click.option("--aid", required=True, help="Application AID, 3 bytes hex.")
 @click.option("--file-id", required=True, type=str, help="File number, hex.")
@@ -936,16 +946,22 @@ def record_read(
     zero_key: bool,
     key_env: str | None,
 ) -> None:
-    """Read records (EV2 MACed)."""
-    session, dtx, ev2, file_no = _value_session(app, aid, file_id, key_no, zero_key, key_env)
-    with session:
-        data = command_macked(
-            dtx,
-            ev2,
-            df.CMD_READ_RECORDS,
-            dtx.data_header(file_no, offset, count),
-            context="ReadRecords",
-        )
+    """Read records (EV2 MACed, or decrypted when the file is FULL)."""
+    aid_bytes = _aid3(aid)
+    file_no = int(file_id, 16)
+    key = _resolve_aes_key(app, zero_key, key_env)
+    with app.open_session() as session:
+        dtx = DesfireTransport(session)
+        dtx.select_application(aid_bytes)
+        full = _record_file_is_full(dtx, file_no)
+        ev2 = authenticate_ev2_first(dtx, key_no, key)
+        header = dtx.data_header(file_no, offset, count)
+        if full:
+            data = command_full(
+                dtx, ev2, df.CMD_READ_RECORDS, header=header, context="ReadRecords (FULL)"
+            )
+        else:
+            data = command_macked(dtx, ev2, df.CMD_READ_RECORDS, header, context="ReadRecords")
     app.out.result(
         {
             "aid": aid.upper(),

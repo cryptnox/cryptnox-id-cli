@@ -189,6 +189,12 @@ class ChainCard:
         pass
 
 
+def full_answer(s: ev2.Ev2Session, data: bytes) -> bytes:
+    """Encrypt ``data`` as the card answers in FULL mode; call after the counter advanced."""
+    iv = ev2._full_iv(s, (0x5A, 0xA5))
+    return ev2._aes_cbc_iv(s.k_enc, iv, ev2._pad_full(data), encrypt=True)
+
+
 class FullCard:
     """Mirrors the card side of CommMode.FULL so a write->read round-trip is exercised."""
 
@@ -215,10 +221,7 @@ class FullCard:
             return list(self.s.response_mac(0x00, b"")), 0x91, 0x00
         if cmd == df.CMD_READ_DATA:
             self.s.cmd_ctr += 1
-            data = bytes(self.store[offset : offset + length])
-            enc = ev2._aes_cbc_iv(
-                self.s.k_enc, ev2._full_iv(self.s, (0x5A, 0xA5)), ev2._pad_full(data), encrypt=True
-            )
+            enc = full_answer(self.s, bytes(self.store[offset : offset + length]))
             return list(enc + self.s.response_mac(0x00, enc)), 0x91, 0x00
         return [], 0x91, 0x1C
 
