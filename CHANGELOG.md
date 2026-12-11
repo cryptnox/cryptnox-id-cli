@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Human-readable output from `info`, `piv info`, `piv inventory` and the remote build
   check names the PIV applet generically instead of printing the label the card reports.
   The JSON output still carries that label.
+- `mifare sdm setup` leaves the SDM file writable only with application key 0 instead of
+  by anyone.
 
 ### Fixed
 

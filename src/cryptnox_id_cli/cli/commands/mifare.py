@@ -1066,8 +1066,7 @@ def sdm_setup(
         ):
             raise click.Abort()
         dtx.select_application(aid_bytes)
-        # SDM must be enabled at creation (FileOption bit 0x40); plain comm, free read/write,
-        # key-0 change-settings. Then write the template (free, plain, chunked under one frame).
+        # SDM can only be enabled at creation; free write lets the template go in plain.
         dtx.create_std_data_file(file_no, size, comm=0x00, access=0xEEE0, sdm=True)
         for off in range(0, len(template), 40):
             chunk = template[off : off + 40]
@@ -1078,12 +1077,11 @@ def sdm_setup(
             )
             if st != df.STATUS_OK:
                 raise df.DesfireError(st, "WriteData (SDM template)")
-        # SDM file settings (AN12196): SDMOptions C1 = UID + read-counter + ASCII mirroring;
-        # SDMAccessRights F1 21 = MetaRead key2 / FileRead key1 / CtrRet key1; then the 3-byte
-        # little-endian offsets PICCData, SDMMACInput(=MAC -> empty input), SDMMAC.
+        # Settings as in NXP AN12196; writing locks to key 0 once the template is in.
+        access = 0xE000
         settings = (
             bytes([0x40])
-            + (0xEEE0).to_bytes(2, "little")
+            + access.to_bytes(2, "little")
             + bytes([0xC1, 0xF1, 0x21])
             + le3(picc_off)
             + le3(mac_off)
