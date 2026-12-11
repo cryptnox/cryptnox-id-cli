@@ -50,6 +50,9 @@ STATUS_ADDITIONAL_FRAME = 0xAF
 STATUS_LENGTH_ERROR = 0x7E  # card rejected the command/payload length
 STATUS_APPLICATION_NOT_FOUND = 0xA0
 
+COMM_MAC = 0x01
+COMM_FULL = 0x03
+
 _STATUS = {
     0x00: "OPERATION_OK",
     0x0C: "NO_CHANGES",
