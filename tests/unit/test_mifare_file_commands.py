@@ -371,7 +371,6 @@ def test_record_read_returns_the_records(monkeypatch, comm):
 READ_RECORDS = ["mifare", "record", "read", "--aid", AID, "--file-id", "04", "--zero-key"]
 
 
-@pytest.mark.xfail(strict=True, reason="ReadRecords always runs in MAC mode")
 def test_record_read_decrypts_a_full_mode_file(monkeypatch):
     records = b"RECORD-PLAINTEXT"
     answers = {GET_FILE_SETTINGS_04: _record_settings(df.COMM_FULL)}
@@ -390,7 +389,6 @@ def test_record_read_stays_maced_when_the_card_hides_the_file_settings(monkeypat
     assert json.loads(run(["--json", *READ_RECORDS]).stdout)["hex"] == records.hex().upper()
 
 
-@pytest.mark.xfail(strict=True, reason="ReadRecords never asks for the file settings")
 @pytest.mark.parametrize(
     ("answer", "code", "message"),
     [

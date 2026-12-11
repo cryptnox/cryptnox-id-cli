@@ -104,7 +104,8 @@ Linear or cyclic record files; write and clear commit a transaction:
    $ cryptnox-id mifare record clear  --aid CC0102 --file-id 03 --zero-key
 
 Reading an empty record file returns ``BOUNDARY_ERROR (0xBE)`` — expected, it
-simply has no records yet.
+simply has no records yet. ``record read`` asks for the file's communication mode
+first and decrypts a FULL-mode file.
 
 Keys
 ----

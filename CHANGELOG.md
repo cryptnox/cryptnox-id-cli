@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   check names the PIV applet generically instead of printing the label the card reports.
   The JSON output still carries that label.
 
+### Fixed
+
+- `mifare record read` decrypts a record file in FULL communication mode instead of
+  printing its ciphertext as the records.
+
 ## [1.3.0] - 2026-11-26
 
 ### Added
