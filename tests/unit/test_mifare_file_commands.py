@@ -169,36 +169,54 @@ def test_files_create_standard(monkeypatch, full, comm_access, mode):
     assert f"Created standard file 02 (32 B, {mode})." in human.output
 
 
-def test_value_create_sends_the_limits_and_the_initial_value(monkeypatch):
+CREATE_MODES = [
+    pytest.param(False, df.COMM_MAC, "", id="mac"),
+    pytest.param(True, df.COMM_FULL, ", FULL", id="full"),
+]
+
+
+@pytest.mark.parametrize(("full", "comm", "shown"), CREATE_MODES)
+def test_value_create_sends_the_limits_and_the_initial_value(monkeypatch, full, comm, shown):
     conn = _recorder(monkeypatch)
     args = ["--yes", "mifare", "value", "create", "--aid", AID, "--file-id", "03"]
-    as_json, human = run_both_modes([*args, "--initial", "5", "--lower", "-10", "--upper", "100"])
-    assert json.loads(as_json.stdout) == {"aid": AID, "file": "03", "initial": 5, "created": True}
+    args += ["--initial", "5", "--lower", "-10", "--upper", "100", *(["--full"] if full else [])]
+    as_json, human = run_both_modes(args)
+    assert json.loads(as_json.stdout) == {
+        "aid": AID,
+        "file": "03",
+        "initial": 5,
+        "full": full,
+        "created": True,
+    }
     sent = conn.frames[1]
     assert sent[1] == df.CMD_CREATE_VALUE_FILE and sent[5] == 0x03
     body = sent[5 : 5 + sent[4]]
+    assert body[1] == comm
     lower, upper, value = (
         int.from_bytes(body[i : i + 4], "little", signed=True) for i in (4, 8, 12)
     )
     assert (lower, upper, value) == (-10, 100, 5)
-    assert "Created value file 03 (initial 5, limits -10..100)." in human.output
+    assert f"Created value file 03 (initial 5, limits -10..100{shown})." in human.output
 
 
+@pytest.mark.parametrize(("full", "comm", "shown"), CREATE_MODES)
 @pytest.mark.parametrize(
     ("cyclic", "cmd", "kind"), [(False, 0xC1, "linear"), (True, 0xC0, "cyclic")]
 )
-def test_record_create(monkeypatch, cyclic, cmd, kind):
+def test_record_create(monkeypatch, cyclic, cmd, kind, full, comm, shown):
     conn = _recorder(monkeypatch)
     args = ["--yes", "mifare", "record", "create", "--aid", AID, "--file-id", "04"]
     args += ["--record-size", "16", "--max-records", "5", *(["--cyclic"] if cyclic else [])]
-    as_json, human = run_both_modes(args)
+    as_json, human = run_both_modes([*args, *(["--full"] if full else [])])
     payload = json.loads(as_json.stdout)
     assert (payload["kind"], payload["record_size"], payload["max_records"]) == (kind, 16, 5)
+    assert payload["full"] is full
     sent = conn.frames[1]
     assert sent[1] == cmd and sent[5] == 0x04
     body = sent[5 : 5 + sent[4]]
+    assert body[1] == comm
     assert body[4:7] == (16).to_bytes(3, "little") and body[7:10] == (5).to_bytes(3, "little")
-    assert f"Created {kind} record file 04 (5 x 16 B)." in human.output
+    assert f"Created {kind} record file 04 (5 x 16 B{shown})." in human.output
 
 
 @pytest.mark.parametrize(

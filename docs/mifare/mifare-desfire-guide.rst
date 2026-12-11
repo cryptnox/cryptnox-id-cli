@@ -89,7 +89,8 @@ transaction commit (issued by the CLI in the same authenticated session):
    $ cryptnox-id mifare value credit --aid CC0102 --file-id 02 --amount 50 --zero-key
    $ cryptnox-id mifare value debit  --aid CC0102 --file-id 02 --amount 30 --zero-key
 
-``get``, ``credit`` and ``debit`` ask for the file's communication mode first and work on MAC and
+``value create --full`` makes a fully encrypted value file. ``get``, ``credit``
+and ``debit`` ask for the file's communication mode first and work on MAC and
 FULL-mode value files.
 
 Record files
@@ -107,7 +108,8 @@ Linear or cyclic record files; write and clear commit a transaction:
    $ cryptnox-id mifare record clear  --aid CC0102 --file-id 03 --zero-key
 
 Reading an empty record file returns ``BOUNDARY_ERROR (0xBE)`` — expected, it
-simply has no records yet. ``write``, ``read`` and ``clear`` ask for the file's communication mode
+simply has no records yet. ``record create --full`` makes a fully encrypted record
+file. ``write``, ``read`` and ``clear`` ask for the file's communication mode
 first and work on MAC and FULL-mode record files.
 
 Keys

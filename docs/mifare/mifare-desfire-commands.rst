@@ -48,12 +48,12 @@ Value and record files
 
 .. code-block:: text
 
-   mifare value create    create a value file (bounded signed counter)
+   mifare value create    create a value file (bounded signed counter; MAC/FULL)
    mifare value get       read the current value
    mifare value credit    add to the value (commits the transaction)
    mifare value debit     subtract from the value (commits the transaction)
 
-   mifare record create   create a linear or cyclic record file
+   mifare record create   create a linear or cyclic record file (MAC/FULL)
    mifare record write    append a record (commits)
    mifare record read     read records
    mifare record clear    clear the record file (commits)

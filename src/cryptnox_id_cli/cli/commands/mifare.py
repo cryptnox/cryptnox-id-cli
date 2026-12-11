@@ -716,17 +716,22 @@ def value_group() -> None:
     """DESFire value files (credit / debit with transactions)."""
 
 
+def _comm_mode(full: bool) -> int:
+    return df.COMM_FULL if full else df.COMM_MAC
+
+
 @value_group.command("create")
 @click.option("--aid", required=True, help="Application AID, 3 bytes hex.")
 @click.option("--file-id", required=True, type=str, help="File number, hex.")
 @click.option("--initial", default=0, show_default=True, type=int, help="Initial value.")
 @click.option("--lower", default=0, show_default=True, type=int, help="Lower limit.")
 @click.option("--upper", default=1_000_000, show_default=True, type=int, help="Upper limit.")
+@click.option("--full", is_flag=True, help="CommMode.FULL (encrypted).")
 @click.pass_obj
 def value_create(
-    app: AppContext, aid: str, file_id: str, initial: int, lower: int, upper: int
+    app: AppContext, aid: str, file_id: str, initial: int, lower: int, upper: int, full: bool
 ) -> None:
-    """Create a value file (comm mode MAC; key-0 for get/credit/debit)."""
+    """Create a value file (comm mode MAC, or FULL with --full; key 0 for get/credit/debit)."""
     aid_bytes = _aid3(aid)
     file_no = int(file_id, 16)
     app.out.warn("this modifies the DESFire file system.")
@@ -737,12 +742,18 @@ def value_create(
     with app.open_session() as session:
         dtx = DesfireTransport(session)
         dtx.select_application(aid_bytes)
-        dtx.create_value_file(file_no, lower, upper, initial)
+        dtx.create_value_file(file_no, lower, upper, initial, comm=_comm_mode(full))
     app.out.result(
-        {"aid": aid.upper(), "file": f"{file_no:02X}", "initial": initial, "created": True},
+        {
+            "aid": aid.upper(),
+            "file": f"{file_no:02X}",
+            "initial": initial,
+            "full": full,
+            "created": True,
+        },
         lambda c: c.print(
             f"[green]Created value file {file_no:02X}[/green] (initial {initial}, "
-            f"limits {lower}..{upper})."
+            f"limits {lower}..{upper}{', FULL' if full else ''})."
         ),
     )
 
@@ -880,11 +891,18 @@ def record_group() -> None:
 @click.option("--record-size", required=True, type=int, help="Bytes per record.")
 @click.option("--max-records", required=True, type=int, help="Max records (cyclic keeps 1 spare).")
 @click.option("--cyclic", is_flag=True, help="Cyclic (ring) instead of linear.")
+@click.option("--full", is_flag=True, help="CommMode.FULL (encrypted).")
 @click.pass_obj
 def record_create(
-    app: AppContext, aid: str, file_id: str, record_size: int, max_records: int, cyclic: bool
+    app: AppContext,
+    aid: str,
+    file_id: str,
+    record_size: int,
+    max_records: int,
+    cyclic: bool,
+    full: bool,
 ) -> None:
-    """Create a record file (comm mode MAC; key-0 for write/read)."""
+    """Create a record file (comm mode MAC, or FULL with --full; key 0 for write and read)."""
     aid_bytes = _aid3(aid)
     file_no = int(file_id, 16)
     kind = "cyclic" if cyclic else "linear"
@@ -896,7 +914,8 @@ def record_create(
     with app.open_session() as session:
         dtx = DesfireTransport(session)
         dtx.select_application(aid_bytes)
-        dtx.create_record_file(file_no, record_size, max_records, cyclic=cyclic)
+        comm = _comm_mode(full)
+        dtx.create_record_file(file_no, record_size, max_records, cyclic=cyclic, comm=comm)
     app.out.result(
         {
             "aid": aid.upper(),
@@ -904,11 +923,12 @@ def record_create(
             "kind": kind,
             "record_size": record_size,
             "max_records": max_records,
+            "full": full,
             "created": True,
         },
         lambda c: c.print(
             f"[green]Created {kind} record file {file_no:02X}[/green] "
-            f"({max_records} x {record_size} B)."
+            f"({max_records} x {record_size} B{', FULL' if full else ''})."
         ),
     )
 
