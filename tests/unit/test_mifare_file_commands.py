@@ -487,7 +487,7 @@ class _NoSuchFile(Ev2Card):
 
 
 def test_record_read_stops_when_key_0_finds_no_such_file(monkeypatch):
-    card = _NoSuchFile(bytes(16), lambda k_enc, k_mac, ti: MacFile(k_enc, k_mac, ti))
+    card = _NoSuchFile(bytes(16), MacFile)
     conn = ResponseAdapter(card)
     wire_session(monkeypatch, conn)
     result = run(["--json", *READ_RECORDS])
