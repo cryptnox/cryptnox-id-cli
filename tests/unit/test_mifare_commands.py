@@ -26,34 +26,55 @@ class Ev2Card:
     secure-messaging double.
 
     Each authentication starts a new ``make_sm`` session, collected in ``sessions``; the
-    one after the first uses ``next_key``, the key a same-key ChangeKey installed.
+    one after the first uses ``next_key``, the key a same-key ChangeKey installed. With
+    ``hides_settings`` the application answers GetFileSettings only in a session of key 0.
     """
 
     def __init__(
-        self, key: bytes, make_sm, next_key: bytes | None = None, *, comm: int = df.COMM_MAC
+        self,
+        key: bytes,
+        make_sm,
+        next_key: bytes | None = None,
+        *,
+        comm: int = df.COMM_MAC,
+        access: int = 0x0000,
+        hides_settings: bool = False,
     ) -> None:
         self.keys = [key, next_key or key]
         self.make_sm = make_sm
-        self.comm = comm
+        self.settings = file_settings(comm, access)
+        self.hides_settings = hides_settings
         self.sessions: list = []
         self.auth: FakeEv2Card | None = None
+        self.key_no: int | None = None
 
     def transmit(self, apdu):
         raw = bytes(apdu)
         if raw[1] == 0x5A:
+            self.key_no = None
             return [], 0x91, 0x00
         if raw[1] == df.CMD_GET_FILE_SETTINGS:
-            return list(file_settings(self.comm)), 0x91, 0x00
+            return self._file_settings(raw)
         if raw[1] == ev2.CMD_AUTHENTICATE_EV2_FIRST:
             key = self.keys[min(len(self.sessions), 1)]
             self.auth = FakeEv2Card(key, RNDB, TI)
+            self.key_no = raw[5]
         if raw[1] in (ev2.CMD_AUTHENTICATE_EV2_FIRST, ev2.CMD_ADDITIONAL_FRAME) and self.auth:
             reply = self.auth.transmit(raw)
             if raw[1] == ev2.CMD_ADDITIONAL_FRAME and reply[2] == 0x00:
                 k_enc, k_mac = ev2.derive_session_keys(self.auth.key, self.auth.rnda, RNDB)
-                self.sessions.append(self.make_sm(k_enc, k_mac, TI))
+                session = self.make_sm(k_enc, k_mac, TI)
+                session.settings = self.settings
+                self.sessions.append(session)
                 self.auth = None
             return reply
+        return self.sessions[-1].transmit(raw)
+
+    def _file_settings(self, raw: bytes):
+        if not self.hides_settings:
+            return list(self.settings), 0x91, 0x00
+        if self.key_no != 0 or not self.sessions:
+            return [], 0x91, df.STATUS_AUTHENTICATION_ERROR
         return self.sessions[-1].transmit(raw)
 
 

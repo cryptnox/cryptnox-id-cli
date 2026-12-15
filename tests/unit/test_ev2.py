@@ -616,10 +616,10 @@ def test_full_read_refuses_what_is_not_padded_ciphertext_of_the_length(answer, l
         _full_read(answer, length)
 
 
-def file_settings(comm: int) -> bytes:
-    """A GetFileSettings answer in ``comm`` mode; the CLI reads only the mode."""
-    std_data_file, key_0_for_all, size = 0x00, bytes(2), (32).to_bytes(3, "little")
-    return bytes([std_data_file, comm]) + key_0_for_all + size
+def file_settings(comm: int, access: int = 0x0000) -> bytes:
+    """A GetFileSettings answer for a 32-byte standard data file."""
+    std_data_file, size = 0x00, (32).to_bytes(3, "little")
+    return bytes([std_data_file, comm]) + access.to_bytes(2, "little") + size
 
 
 class _AnswersAfterAuth(FakeEv2Card):
