@@ -112,6 +112,15 @@ simply has no records yet. ``record create --full`` makes a fully encrypted reco
 file. ``write``, ``read`` and ``clear`` ask for the file's communication mode
 first and work on MAC and FULL-mode record files.
 
+Access rights
+-------------
+
+The record and value commands read each file's access rights along with its
+communication mode. A command whose right is free (``E``) runs in plain without
+authenticating when ``--key-no`` does not hold that right. An application can
+hide its file settings; it then shows them only after authenticating with the
+application master key, so use ``--key-no 0`` there.
+
 Keys
 ----
 

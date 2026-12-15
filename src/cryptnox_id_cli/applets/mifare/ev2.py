@@ -31,6 +31,7 @@ from cryptnox_id_cli.applets.mifare.desfire import (
     CMD_CHANGE_FILE_SETTINGS,
     CMD_CHANGE_KEY,
     CMD_FORMAT_PICC,
+    CMD_GET_FILE_SETTINGS,
     STATUS_ADDITIONAL_FRAME,
     STATUS_OK,
     DesfireError,
@@ -397,6 +398,14 @@ def format_picc(
     settings survive. Must be authenticated with the PICC master key (AID 000000);
     sent in CommMode.MAC."""
     command_macked(transport, session, CMD_FORMAT_PICC, b"", context=context or "FormatPICC")
+
+
+def get_file_settings(transport: DesfireTransport, session: Ev2Session, file_no: int) -> bytes:
+    """GetFileSettings (CommMode.MAC) in the session: an application without free directory
+    listing answers it only here, and only to its master key."""
+    return command_macked(
+        transport, session, CMD_GET_FILE_SETTINGS, bytes([file_no]), context="GetFileSettings"
+    )
 
 
 def change_file_settings(

@@ -30,6 +30,7 @@ from cryptnox_id_cli.applets.mifare.ev1 import (
     format_picc_iso,
 )
 from cryptnox_id_cli.applets.mifare.ev2 import (
+    MAX_COMMAND_FRAME,
     Ev2Error,
     Ev2Session,
     authenticate_ev2_first,
@@ -39,6 +40,7 @@ from cryptnox_id_cli.applets.mifare.ev2 import (
     command_full,
     command_macked,
     format_picc,
+    get_file_settings,
     sdm_decrypt_picc,
     sdm_file_read_mac,
 )
@@ -758,56 +760,137 @@ def value_create(
     )
 
 
-def _file_is_full(dtx: DesfireTransport, file_no: int) -> bool:
-    """Ask before authenticating: MACed traffic to a FULL file fails or reads back ciphertext."""
+_COMMAND_RIGHTS = {
+    df.CMD_READ_RECORDS: (df.Right.READ, df.Right.READ_WRITE),
+    df.CMD_WRITE_RECORD: (df.Right.WRITE, df.Right.READ_WRITE),
+    df.CMD_CLEAR_RECORD_FILE: (df.Right.READ_WRITE,),
+    df.CMD_GET_VALUE: (df.Right.READ, df.Right.WRITE, df.Right.READ_WRITE),
+    df.CMD_DEBIT: (df.Right.READ, df.Right.WRITE, df.Right.READ_WRITE),
+    df.CMD_CREDIT: (df.Right.READ_WRITE,),
+}
+_SETTINGS_HIDDEN = (df.STATUS_PERMISSION_DENIED, df.STATUS_AUTHENTICATION_ERROR)
+
+
+def _plain_file_access(dtx: DesfireTransport, file_no: int) -> df.FileAccess | None:
+    """GetFileSettings before authenticating; ``None`` when the application hides it."""
     try:
-        return dtx.file_comm_mode(file_no) == df.COMM_FULL
+        return dtx.file_settings(file_no)
     except df.DesfireError as exc:
-        if exc.status in (df.STATUS_PERMISSION_DENIED, df.STATUS_AUTHENTICATION_ERROR):
-            return False  # the application hides its file settings, so assume MAC
+        if exc.status in _SETTINGS_HIDDEN:
+            return None
+        raise
+
+
+def _maced_file_access(
+    dtx: DesfireTransport, ev2: Ev2Session, file_no: int, key_no: int
+) -> df.FileAccess:
+    try:
+        return df.parse_file_settings(get_file_settings(dtx, ev2, file_no))
+    except df.DesfireError as exc:
+        if exc.status in _SETTINGS_HIDDEN:
+            raise CryptnoxError(
+                f"The application hides the settings of file {file_no:02X} from key {key_no}, "
+                "so its communication mode is unknown. The application master key "
+                "(--key-no 0) can read them."
+            ) from exc
         raise
 
 
 @dataclass
 class _FileChannel:
-    """An authenticated EV2 channel to one file, in that file's communication mode."""
+    """One command's channel to one file."""
 
     dtx: DesfireTransport
-    ev2: Ev2Session
+    cmd: int
     file_no: int
+
+    def header(self, span: tuple[int, int] | None) -> bytes:
+        """The file number, then offset and length when ``span`` is given."""
+        if span is None:
+            return bytes([self.file_no])
+        return self.dtx.data_header(self.file_no, *span)
+
+
+@dataclass
+class _PlainChannel(_FileChannel):
+    """The command's right is free and the key does not hold it: the card talks plain,
+    outside any session."""
+
+    def send(
+        self, data: bytes = b"", *, context: str, span: tuple[int, int] | None = None
+    ) -> bytes:
+        header = self.header(span)
+        if len(header + data) > MAX_COMMAND_FRAME:
+            raise CryptnoxError(
+                f"{context}: in plain, at most {MAX_COMMAND_FRAME - len(header)} data bytes fit "
+                f"in one frame; got {len(data)}."
+            )
+        return self.dtx.command(self.cmd, header + data, context=context)
+
+    def commit(self) -> None:
+        self.dtx.command(df.CMD_COMMIT_TXN, context="CommitTransaction")
+
+
+@dataclass
+class _SessionChannel(_FileChannel):
+    """An EV2 session: the data is MACed, or encrypted on a FULL file."""
+
+    ev2: Ev2Session
     full: bool
 
     def send(
-        self, cmd: int, data: bytes = b"", *, context: str, span: tuple[int, int] | None = None
+        self, data: bytes = b"", *, context: str, span: tuple[int, int] | None = None
     ) -> bytes:
-        """The header (the file number, then offset and length for ``span``) goes in the
-        clear; ``data`` is MACed, or encrypted on a FULL file."""
-        if span is None:
-            header = bytes([self.file_no])
-        else:
-            header = self.dtx.data_header(self.file_no, *span)
+        header = self.header(span)
         if self.full:
             return command_full(
-                self.dtx, self.ev2, cmd, header=header, plaintext=data, context=f"{context} (FULL)"
+                self.dtx,
+                self.ev2,
+                self.cmd,
+                header=header,
+                plaintext=data,
+                context=f"{context} (FULL)",
             )
-        return command_macked(self.dtx, self.ev2, cmd, header + data, context=context)
+        return command_macked(self.dtx, self.ev2, self.cmd, header + data, context=context)
 
     def commit(self) -> None:
         command_macked(self.dtx, self.ev2, df.CMD_COMMIT_TXN, context="CommitTransaction")
 
 
+def _open_channel(
+    dtx: DesfireTransport, aid_bytes: bytes, file_no: int, key_no: int, key: bytes, cmd: int
+) -> _PlainChannel | _SessionChannel:
+    rights = _COMMAND_RIGHTS[cmd]
+    access = _plain_file_access(dtx, file_no)
+    if access is not None and access.free_for(key_no, *rights):
+        return _PlainChannel(dtx, cmd, file_no)
+    ev2 = authenticate_ev2_first(dtx, key_no, key)
+    if access is None:
+        access = _maced_file_access(dtx, ev2, file_no, key_no)
+        if access.free_for(key_no, *rights):
+            dtx.select_application(aid_bytes)  # a session refuses a plain commit; this ends it
+            return _PlainChannel(dtx, cmd, file_no)
+    return _SessionChannel(dtx, cmd, file_no, ev2, access.full)
+
+
 @contextlib.contextmanager
 def _file_channel(
-    app: AppContext, aid: str, file_no: int, key_no: int, zero_key: bool, key_env: str | None
-) -> Iterator[_FileChannel]:
-    """Select the application, learn the file's communication mode, then EV2-authenticate."""
+    app: AppContext,
+    aid: str,
+    file_no: int,
+    key_no: int,
+    zero_key: bool,
+    key_env: str | None,
+    *,
+    cmd: int,
+) -> Iterator[_PlainChannel | _SessionChannel]:
+    """Select the application and open a channel for ``cmd`` on the file."""
     aid_bytes = _aid3(aid)
     key = _resolve_aes_key(app, zero_key, key_env)
     with app.open_session() as session:
         dtx = DesfireTransport(session)
         dtx.select_application(aid_bytes)
-        full = _file_is_full(dtx, file_no)
-        yield _FileChannel(dtx, authenticate_ev2_first(dtx, key_no, key), file_no, full)
+        yield _open_channel(dtx, aid_bytes, file_no, key_no, key, cmd)
 
 
 @value_group.command("get")
@@ -824,8 +907,10 @@ def value_get(
 ) -> None:
     """Read a value file's current value (EV2 MACed, or decrypted when the file is FULL)."""
     file_no = int(file_id, 16)
-    with _file_channel(app, aid, file_no, key_no, zero_key, key_env) as channel:
-        data = channel.send(df.CMD_GET_VALUE, context="GetValue")
+    with _file_channel(
+        app, aid, file_no, key_no, zero_key, key_env, cmd=df.CMD_GET_VALUE
+    ) as channel:
+        data = channel.send(context="GetValue")
     value = df.parse_value(data)
     app.out.result(
         {"aid": aid.upper(), "file": f"{file_no:02X}", "value": value},
@@ -835,8 +920,8 @@ def value_get(
 
 def _credit_debit(app, aid, file_id, amount, key_no, zero_key, key_env, *, cmd, verb):
     file_no = int(file_id, 16)
-    with _file_channel(app, aid, file_no, key_no, zero_key, key_env) as channel:
-        channel.send(cmd, amount.to_bytes(4, "little", signed=True), context=verb)
+    with _file_channel(app, aid, file_no, key_no, zero_key, key_env, cmd=cmd) as channel:
+        channel.send(amount.to_bytes(4, "little", signed=True), context=verb)
         channel.commit()
     app.out.result(
         {"aid": aid.upper(), "file": f"{file_no:02X}", verb.lower(): amount, "committed": True},
@@ -959,8 +1044,10 @@ def record_write(
         raise click.UsageError("provide exactly one of --in or --data")
     payload = Path(in_).read_bytes() if in_ else from_hex(data_hex or "")
     file_no = int(file_id, 16)
-    with _file_channel(app, aid, file_no, key_no, zero_key, key_env) as channel:
-        channel.send(df.CMD_WRITE_RECORD, payload, context="WriteRecord", span=(0, len(payload)))
+    with _file_channel(
+        app, aid, file_no, key_no, zero_key, key_env, cmd=df.CMD_WRITE_RECORD
+    ) as channel:
+        channel.send(payload, context="WriteRecord", span=(0, len(payload)))
         channel.commit()
     app.out.result(
         {"aid": aid.upper(), "file": f"{file_no:02X}", "written": len(payload), "committed": True},
@@ -993,8 +1080,10 @@ def record_read(
 ) -> None:
     """Read records (EV2 MACed, or decrypted when the file is FULL)."""
     file_no = int(file_id, 16)
-    with _file_channel(app, aid, file_no, key_no, zero_key, key_env) as channel:
-        data = channel.send(df.CMD_READ_RECORDS, context="ReadRecords", span=(offset, count))
+    with _file_channel(
+        app, aid, file_no, key_no, zero_key, key_env, cmd=df.CMD_READ_RECORDS
+    ) as channel:
+        data = channel.send(context="ReadRecords", span=(offset, count))
     app.out.result(
         {
             "aid": aid.upper(),
@@ -1025,8 +1114,10 @@ def record_clear(
     app.out.warn(f"this permanently erases ALL records in file {file_no:02X} of {aid.upper()}.")
     if not app.yes and not click.confirm(f"Clear record file {file_no:02X}?", default=False):
         raise click.Abort()
-    with _file_channel(app, aid, file_no, key_no, zero_key, key_env) as channel:
-        channel.send(df.CMD_CLEAR_RECORD_FILE, context="ClearRecordFile")
+    with _file_channel(
+        app, aid, file_no, key_no, zero_key, key_env, cmd=df.CMD_CLEAR_RECORD_FILE
+    ) as channel:
+        channel.send(context="ClearRecordFile")
         channel.commit()
     app.out.result(
         {"aid": aid.upper(), "file": f"{file_no:02X}", "cleared": True},

@@ -174,6 +174,14 @@ The DESFire EV3 mechanism that embeds per-read authentication data (UID, counter
 MAC) into a file's NDEF content. EV3-only.
 _Avoid_: SUN (the message SDM produces, not the mechanism)
 
+**Free access right**:
+A file access right set to ``E``: the card grants that operation without a key, and talks
+plain to a key that does not hold the right.
+
+**Hidden file settings**:
+An application without free directory listing answers GetFileSettings only in an EV2
+session with its application master key.
+
 ### Remote service
 
 **Remote service**:

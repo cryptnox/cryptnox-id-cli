@@ -30,6 +30,7 @@ GET_FILE_IDS = "906F000000"
 GET_KEY_SETTINGS = "9045000000"
 GET_FILE_SETTINGS_03 = "90F50000010300"
 GET_FILE_SETTINGS_04 = "90F50000010400"
+RECORD = b"RECORD-PLAINTEXT"
 OK = (b"", 0x91, 0x00)
 
 
@@ -265,6 +266,8 @@ def test_keys_authenticate_reports_the_transaction_identifier(monkeypatch):
 class MacFile:
     """The card side of EV2 MAC-mode commands: checks each command MAC, MACs each answer."""
 
+    settings = b""
+
     def __init__(self, k_enc: bytes, k_mac: bytes, ti: bytes, records: bytes = b"") -> None:
         self.s = ev2.Ev2Session(k_enc=k_enc, k_mac=k_mac, ti=ti)
         self.records = records
@@ -281,6 +284,8 @@ class MacFile:
         return list(reply + self.s.response_mac(0x00, reply)), 0x91, 0x00
 
     def answer(self, cmd: int) -> bytes:
+        if cmd == df.CMD_GET_FILE_SETTINGS:
+            return self.settings
         return self.records if cmd == df.CMD_READ_RECORDS else b""
 
 
@@ -309,16 +314,18 @@ class FullFile(MacFile):
         return super().transmit(raw)
 
     def answer(self, cmd: int) -> bytes:
-        return full_answer(self.s, self.records) if cmd == df.CMD_READ_RECORDS else b""
+        if cmd == df.CMD_READ_RECORDS:
+            return full_answer(self.s, self.records)
+        return super().answer(cmd)
 
 
 def _mac_card(
-    monkeypatch, records: bytes = b"", answers=None, file_cls=MacFile, comm=df.COMM_MAC
+    monkeypatch, records: bytes = b"", answers=None, file_cls=MacFile, **card
 ) -> tuple[Ev2Card, ResponseAdapter]:
     def make_sm(k_enc, k_mac, ti):
         return file_cls(k_enc, k_mac, ti, records)
 
-    card = Ev2Card(bytes(16), make_sm, comm=comm)
+    card = Ev2Card(bytes(16), make_sm, **card)
     conn = ResponseAdapter(card, answers=answers)
     wire_session(monkeypatch, conn)
     return card, conn
@@ -442,7 +449,7 @@ READ_RECORDS = ["mifare", "record", "read", "--aid", AID, "--file-id", "04", "--
 
 
 def test_record_read_decrypts_a_full_mode_file(monkeypatch):
-    records = b"RECORD-PLAINTEXT"
+    records = RECORD
     _, conn = _mac_card(monkeypatch, records, file_cls=FullFile, comm=df.COMM_FULL)
     as_json, human = run_both_modes(READ_RECORDS)
     assert json.loads(as_json.stdout)["hex"] == records.hex().upper()
@@ -451,11 +458,131 @@ def test_record_read_decrypts_a_full_mode_file(monkeypatch):
     assert sent.index("90F5") < sent.index(f"90{ev2.CMD_AUTHENTICATE_EV2_FIRST:02X}")
 
 
-@pytest.mark.parametrize("refusal", [0x9D, 0xAE], ids=["permission-denied", "authentication"])
-def test_record_read_stays_maced_when_the_card_hides_the_file_settings(monkeypatch, refusal):
-    records = bytes(range(16))
-    _mac_card(monkeypatch, records, {GET_FILE_SETTINGS_04: (b"", 0x91, refusal)})
-    assert json.loads(run(["--json", *READ_RECORDS]).stdout)["hex"] == records.hex().upper()
+@pytest.mark.parametrize(
+    ("comm", "file_cls"), [(df.COMM_MAC, MacFile), (df.COMM_FULL, FullFile)], ids=["mac", "full"]
+)
+def test_record_read_asks_key_0_for_settings_the_application_hides(monkeypatch, comm, file_cls):
+    records = RECORD
+    card, conn = _mac_card(monkeypatch, records, file_cls=file_cls, comm=comm, hides_settings=True)
+    result = run(["--json", *READ_RECORDS])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["hex"] == records.hex().upper()
+    settings = [command for command in conn.log if command.startswith("90F5")]
+    assert settings[0] == GET_FILE_SETTINGS_04 and len(settings) == 2
+
+
+def test_record_read_refuses_when_the_application_hides_settings_from_the_key(monkeypatch):
+    _, conn = _mac_card(monkeypatch, bytes(16), hides_settings=True)
+    result = run(["--json", *READ_RECORDS, "--key-no", "1"])
+    assert result.exit_code == 1, result.output
+    assert "hides the settings of file 04 from key 1" in result.stdout
+    assert "--key-no 0" in result.stdout
+    assert not any(command.startswith("90BB") for command in conn.log)
+
+
+class _NoSuchFile(Ev2Card):
+    def _file_settings(self, raw: bytes):
+        status = df.STATUS_AUTHENTICATION_ERROR if self.key_no is None else 0xF0
+        return [], 0x91, status
+
+
+def test_record_read_stops_when_key_0_finds_no_such_file(monkeypatch):
+    card = _NoSuchFile(bytes(16), MacFile)
+    conn = ResponseAdapter(card)
+    wire_session(monkeypatch, conn)
+    result = run(["--json", *READ_RECORDS])
+    assert result.exit_code == df.DesfireError.exit_code, result.output
+    assert "GetFileSettings: DESFire status FILE_NOT_FOUND" in result.stdout
+    assert not any(command.startswith("90BB") for command in conn.log)
+
+
+def test_a_key_that_holds_the_right_reads_a_free_read_file_in_its_mode(monkeypatch):
+    records = RECORD
+    _mac_card(monkeypatch, records, file_cls=FullFile, comm=df.COMM_FULL, access=0xE000)
+    result = run(["--json", *READ_RECORDS])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["hex"] == records.hex().upper()
+
+
+def _plain(cmd: int, data: bytes = b"") -> str:
+    return f"90{cmd:02X}0000{len(data):02X}{data.hex().upper()}00" if data else f"90{cmd:02X}000000"
+
+
+FREE_RIGHT_CASES = [
+    pytest.param(
+        ["record", "read", "--aid", AID, "--file-id", "04"],
+        0xE000,
+        {_plain(df.CMD_READ_RECORDS, df.DesfireTransport.data_header(4, 0, 0)): RECORD},
+        {"hex": RECORD.hex().upper()},
+        id="record-read",
+    ),
+    pytest.param(
+        ["value", "get", "--aid", AID, "--file-id", "04"],
+        0xE000,
+        {_plain(df.CMD_GET_VALUE, b"\x04"): (42).to_bytes(4, "little")},
+        {"value": 42},
+        id="value-get",
+    ),
+    pytest.param(
+        ["record", "write", "--aid", AID, "--file-id", "04", "--data", "0102030405"],
+        0x0E00,
+        {
+            _plain(
+                df.CMD_WRITE_RECORD,
+                df.DesfireTransport.data_header(4, 0, 5) + bytes([1, 2, 3, 4, 5]),
+            ): b"",
+            _plain(df.CMD_COMMIT_TXN): b"",
+        },
+        {"written": 5, "committed": True},
+        id="record-write",
+    ),
+    pytest.param(
+        ["record", "clear", "--aid", AID, "--file-id", "04"],
+        0x00E0,
+        {_plain(df.CMD_CLEAR_RECORD_FILE, b"\x04"): b"", _plain(df.CMD_COMMIT_TXN): b""},
+        {"cleared": True},
+        id="record-clear",
+    ),
+    pytest.param(
+        ["value", "credit", "--aid", AID, "--file-id", "04", "--amount", "5"],
+        0x00E0,
+        {
+            _plain(df.CMD_CREDIT, b"\x04" + (5).to_bytes(4, "little")): b"",
+            _plain(df.CMD_COMMIT_TXN): b"",
+        },
+        {"credit": 5, "committed": True},
+        id="value-credit",
+    ),
+    pytest.param(
+        ["value", "debit", "--aid", AID, "--file-id", "04", "--amount", "2"],
+        0xE000,
+        {
+            _plain(df.CMD_DEBIT, b"\x04" + (2).to_bytes(4, "little")): b"",
+            _plain(df.CMD_COMMIT_TXN): b"",
+        },
+        {"debit": 2, "committed": True},
+        id="value-debit",
+    ),
+]
+
+
+@pytest.mark.parametrize(("args", "access", "plain", "expected"), FREE_RIGHT_CASES)
+def test_a_free_right_the_key_does_not_hold_goes_plain_without_a_session(
+    monkeypatch, args, access, plain, expected
+):
+    answers = {
+        SELECT_APP: OK,
+        GET_FILE_SETTINGS_04: (file_settings(df.COMM_FULL, access), 0x91, 0x00),
+        **{command: (reply, 0x91, 0x00) for command, reply in plain.items()},
+    }
+    conn = ResponseAdapter(
+        RecordingConn(([], 0x91, df.STATUS_AUTHENTICATION_ERROR)), answers=answers
+    )
+    wire_session(monkeypatch, conn)
+    result = run(["--json", "--yes", "mifare", *args, "--key-no", "1", "--zero-key"])
+    assert result.exit_code == 0, result.output
+    assert expected.items() <= json.loads(result.stdout).items()
+    assert conn.log == [SELECT_APP, GET_FILE_SETTINGS_04, *plain]
 
 
 @pytest.mark.parametrize(
@@ -598,3 +725,49 @@ def test_aes_key_source_errors(monkeypatch, extra, env, message):
     assert result.exit_code != 0
     assert message in result.output
     assert conn.frames == []
+
+
+def test_a_plain_write_too_big_for_one_frame_is_refused_before_sending(monkeypatch):
+    answers = {
+        SELECT_APP: OK,
+        GET_FILE_SETTINGS_04: (file_settings(df.COMM_FULL, 0x0E00), 0x91, 0x00),
+    }
+    conn = ResponseAdapter(
+        RecordingConn(([], 0x91, df.STATUS_AUTHENTICATION_ERROR)), answers=answers
+    )
+    wire_session(monkeypatch, conn)
+    args = ["--json", "mifare", "record", "write", "--aid", AID, "--file-id", "04"]
+    result = run([*args, "--data", bytes(42).hex(), "--key-no", "1", "--zero-key"])
+    assert result.exit_code == 1, result.output
+    assert "WriteRecord: in plain, at most 41 data bytes fit in one frame; got 42." in result.stdout
+    assert conn.log == [SELECT_APP, GET_FILE_SETTINGS_04]
+
+
+def test_key_0_without_the_right_ends_its_session_for_a_free_right(monkeypatch):
+    plain_read = _plain(df.CMD_READ_RECORDS, df.DesfireTransport.data_header(4, 0, 0))
+    _, conn = _mac_card(
+        monkeypatch,
+        answers={plain_read: (RECORD, 0x91, 0x00)},
+        comm=df.COMM_FULL,
+        access=0xE111,
+        hides_settings=True,
+    )
+    result = run(["--json", *READ_RECORDS])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["hex"] == RECORD.hex().upper()
+    assert conn.log[-2:] == [SELECT_APP, plain_read]
+
+
+def test_credit_needs_read_write_so_a_free_read_still_authenticates(monkeypatch):
+    answers = {
+        SELECT_APP: OK,
+        GET_FILE_SETTINGS_04: (file_settings(df.COMM_FULL, 0xE000), 0x91, 0x00),
+    }
+    conn = ResponseAdapter(
+        RecordingConn(([], 0x91, df.STATUS_AUTHENTICATION_ERROR)), answers=answers
+    )
+    wire_session(monkeypatch, conn)
+    args = ["--json", "mifare", "value", "credit", "--aid", AID, "--file-id", "04"]
+    result = run([*args, "--amount", "5", "--key-no", "1", "--zero-key"])
+    assert result.exit_code == df.DesfireError.exit_code, result.output
+    assert "AuthenticateEV2First" in result.stdout

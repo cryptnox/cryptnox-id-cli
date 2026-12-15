@@ -11,6 +11,7 @@ with ``90 AF 00 00 00`` until the status is final.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import IntEnum
 
 from cryptnox_id_cli.transport.errors import CryptnoxError, InputError
 from cryptnox_id_cli.transport.pcsc import CardSession
@@ -54,6 +55,18 @@ STATUS_AUTHENTICATION_ERROR = 0xAE
 
 COMM_MAC = 0x01
 COMM_FULL = 0x03
+
+ACCESS_FREE = 0xE
+
+
+class Right(IntEnum):
+    """A file access right, by the bit offset of its nibble in the 16-bit access rights."""
+
+    READ = 12
+    WRITE = 8
+    READ_WRITE = 4
+    CHANGE = 0
+
 
 _STATUS = {
     0x00: "OPERATION_OK",
@@ -193,6 +206,34 @@ def parse_application_ids(data: bytes) -> list[bytes]:
     return [data[i : i + 3] for i in range(0, len(data) - 2, 3)]
 
 
+@dataclass(frozen=True)
+class FileAccess:
+    """A file's communication mode and access rights, from GetFileSettings."""
+
+    comm: int
+    rights: int
+
+    @property
+    def full(self) -> bool:
+        return self.comm == COMM_FULL
+
+    def holders(self, *rights: Right) -> set[int]:
+        """What ``rights`` grant: key numbers, ``ACCESS_FREE``, or 0xF for never."""
+        return {(self.rights >> right) & 0xF for right in rights}
+
+    def free_for(self, key_no: int, *rights: Right) -> bool:
+        """One of ``rights`` is free and ``key_no`` holds none of them: the card talks plain."""
+        holders = self.holders(*rights)
+        return key_no not in holders and ACCESS_FREE in holders
+
+
+def parse_file_settings(data: bytes) -> FileAccess:
+    """FileType, FileOption, AccessRights (2, little-endian), then type-specific fields."""
+    if len(data) < 4:
+        raise CryptnoxError(f"GetFileSettings: response too short ({len(data)} bytes)")
+    return FileAccess(comm=data[1] & 0x03, rights=int.from_bytes(data[2:4], "little"))
+
+
 class DesfireTransport:
     """Sends DESFire native commands and reassembles 0x91AF multi-frame responses."""
 
@@ -269,12 +310,11 @@ class DesfireTransport:
             raise CryptnoxError(f"GetKeySettings: response too short ({len(data)} bytes)")
         return data[0], data[1] & 0xC0, data[1] & 0x0F
 
-    def file_comm_mode(self, file_no: int) -> int:
-        """GetFileSettings in plain: the file's communication mode (``COMM_FULL`` = encrypted)."""
-        data = self.command(CMD_GET_FILE_SETTINGS, bytes([file_no]), context="GetFileSettings")
-        if len(data) < 4:
-            raise CryptnoxError(f"GetFileSettings: response too short ({len(data)} bytes)")
-        return data[1] & 0x03
+    def file_settings(self, file_no: int) -> FileAccess:
+        """GetFileSettings in plain, before authenticating."""
+        return parse_file_settings(
+            self.command(CMD_GET_FILE_SETTINGS, bytes([file_no]), context="GetFileSettings")
+        )
 
     # -- write operations (plain comm; MACed variants live in ev2.py) ------- #
     def create_application(

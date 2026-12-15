@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   printing its ciphertext as the records.
 - `mifare record write`, `value get`, `value credit` and `value debit` work on a file in
   FULL communication mode instead of failing on it.
+- `mifare record read`, `write`, `clear` and `mifare value get`, `credit`, `debit` work on a
+  file whose access right for the command is free when `--key-no` does not hold that right,
+  instead of failing.
+- In an application that hides its file settings, the same commands work with `--key-no 0`
+  and stop with a clear message with any other key, instead of printing a FULL file's
+  ciphertext as its records or failing.
 
 ## [1.3.0] - 2026-11-26
 

@@ -61,8 +61,8 @@ class _FakeDtx:
     def create_std_data_file(self, file_no, size, comm=0, access=0, sdm=False):
         pass
 
-    def file_comm_mode(self, file_no):
-        return df.COMM_MAC
+    def file_settings(self, file_no):
+        return df.FileAccess(comm=df.COMM_MAC, rights=0x0000)
 
     def raw_command(self, cmd, data=b"", context=""):
         return df.STATUS_OK, b""
