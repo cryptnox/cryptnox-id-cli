@@ -458,17 +458,9 @@ def test_record_read_decrypts_a_full_mode_file(monkeypatch):
     assert sent.index("90F5") < sent.index(f"90{ev2.CMD_AUTHENTICATE_EV2_FIRST:02X}")
 
 
-@pytest.mark.parametrize("refusal", [0x9D, 0xAE], ids=["permission-denied", "authentication"])
-def test_record_read_stays_maced_when_the_card_hides_the_file_settings(monkeypatch, refusal):
-    records = bytes(range(16))
-    _mac_card(monkeypatch, records, {GET_FILE_SETTINGS_04: (b"", 0x91, refusal)})
-    assert json.loads(run(["--json", *READ_RECORDS]).stdout)["hex"] == records.hex().upper()
-
-
 @pytest.mark.parametrize(
     ("comm", "file_cls"), [(df.COMM_MAC, MacFile), (df.COMM_FULL, FullFile)], ids=["mac", "full"]
 )
-@pytest.mark.xfail(strict=True, reason="hidden settings fall back to MAC")
 def test_record_read_asks_key_0_for_settings_the_application_hides(monkeypatch, comm, file_cls):
     records = RECORD
     card, conn = _mac_card(monkeypatch, records, file_cls=file_cls, comm=comm, hides_settings=True)
@@ -479,7 +471,6 @@ def test_record_read_asks_key_0_for_settings_the_application_hides(monkeypatch, 
     assert settings[0] == GET_FILE_SETTINGS_04 and len(settings) == 2
 
 
-@pytest.mark.xfail(strict=True, reason="hidden settings fall back to MAC")
 def test_record_read_refuses_when_the_application_hides_settings_from_the_key(monkeypatch):
     _, conn = _mac_card(monkeypatch, bytes(16), hides_settings=True)
     result = run(["--json", *READ_RECORDS, "--key-no", "1"])
@@ -495,7 +486,6 @@ class _NoSuchFile(Ev2Card):
         return [], 0x91, status
 
 
-@pytest.mark.xfail(strict=True, reason="hidden settings fall back to MAC")
 def test_record_read_stops_when_key_0_finds_no_such_file(monkeypatch):
     card = _NoSuchFile(bytes(16), lambda k_enc, k_mac, ti: MacFile(k_enc, k_mac, ti))
     conn = ResponseAdapter(card)
@@ -577,7 +567,6 @@ FREE_RIGHT_CASES = [
 
 
 @pytest.mark.parametrize(("args", "access", "plain", "expected"), FREE_RIGHT_CASES)
-@pytest.mark.xfail(strict=True, reason="every file command authenticates")
 def test_a_free_right_the_key_does_not_hold_goes_plain_without_a_session(
     monkeypatch, args, access, plain, expected
 ):
@@ -738,7 +727,6 @@ def test_aes_key_source_errors(monkeypatch, extra, env, message):
     assert conn.frames == []
 
 
-@pytest.mark.xfail(strict=True, reason="every file command authenticates")
 def test_a_plain_write_too_big_for_one_frame_is_refused_before_sending(monkeypatch):
     answers = {
         SELECT_APP: OK,
@@ -755,7 +743,6 @@ def test_a_plain_write_too_big_for_one_frame_is_refused_before_sending(monkeypat
     assert conn.log == [SELECT_APP, GET_FILE_SETTINGS_04]
 
 
-@pytest.mark.xfail(strict=True, reason="hidden settings fall back to MAC")
 def test_key_0_without_the_right_ends_its_session_for_a_free_right(monkeypatch):
     plain_read = _plain(df.CMD_READ_RECORDS, df.DesfireTransport.data_header(4, 0, 0))
     _, conn = _mac_card(

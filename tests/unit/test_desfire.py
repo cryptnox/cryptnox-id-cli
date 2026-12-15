@@ -76,6 +76,18 @@ def test_create_value_file_frame():
     assert body[16] == 0x00  # limited credit
 
 
+def test_file_settings_give_the_mode_and_who_holds_each_right():
+    full_record_file_read_free = bytes.fromhex("030300E0100000040000010000")
+    access = desfire.parse_file_settings(full_record_file_read_free)
+    right = desfire.Right
+    assert access.full
+    assert access.holders(right.READ) == {desfire.ACCESS_FREE}
+    assert access.holders(right.WRITE, right.READ_WRITE, right.CHANGE) == {0}
+    assert access.free_for(1, right.READ, right.READ_WRITE)
+    assert not access.free_for(0, right.READ, right.READ_WRITE)
+    assert not access.free_for(1, right.WRITE, right.READ_WRITE)
+
+
 def test_parse_value():
     assert desfire.parse_value(bytes.fromhex("64000000")) == 100
     assert desfire.parse_value((-5).to_bytes(4, "little", signed=True)) == -5
