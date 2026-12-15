@@ -328,7 +328,6 @@ CREATE_SDM_FILE_02 = "90CD000007" + "02" + "41" + "00E0" + "600000" + "00"
 AUTHENTICATE_KEY_0 = "9071000002" + "0000" + "00"
 
 
-@pytest.mark.xfail(strict=True, reason="the template goes in plain into a file anyone can write")
 def test_sdm_setup_writes_the_template_under_key_0_into_a_file_only_key_0_can_write(monkeypatch):
     card = SdmSetupCard()
     conn = ResponseAdapter(card)
@@ -345,7 +344,6 @@ def test_sdm_setup_writes_the_template_under_key_0_into_a_file_only_key_0_can_wr
     assert sent[create - 1] == f"90{df.CMD_SELECT_APPLICATION:02X}"
 
 
-@pytest.mark.xfail(strict=True, reason="the file is created before any key is checked")
 def test_sdm_setup_with_a_wrong_key_stops_before_the_file_exists(monkeypatch):
     conn = ResponseAdapter(SdmSetupCard(key=bytes(range(16))))
     wire_session(monkeypatch, conn)

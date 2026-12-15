@@ -68,6 +68,9 @@ class Right(IntEnum):
     CHANGE = 0
 
 
+READ_FREE_REST_KEY_0 = ACCESS_FREE << Right.READ
+
+
 _STATUS = {
     0x00: "OPERATION_OK",
     0x0C: "NO_CHANGES",

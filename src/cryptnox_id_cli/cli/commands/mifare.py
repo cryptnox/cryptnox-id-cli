@@ -449,7 +449,7 @@ def files_create_standard(app: AppContext, aid: str, file_id: str, size: int, fu
     With --full: encrypted (FULL) comm, key-0 for both read and write."""
     aid_bytes = _aid3(aid)
     file_no = int(file_id, 16)
-    comm, access = (df.COMM_FULL, 0x0000) if full else (df.COMM_MAC, 0xE000)
+    comm, access = (df.COMM_FULL, 0x0000) if full else (df.COMM_MAC, df.READ_FREE_REST_KEY_0)
     app.out.warn("this modifies the DESFire file system.")
     if not app.yes and not click.confirm(
         f"Create file {file_no:02X} ({size} B) in {aid.upper()}?", default=False
@@ -1162,8 +1162,8 @@ def sdm_setup(
 ) -> None:
     """Create an SDM-enabled file, write its NDEF URL template, and configure SDM (EV3 only).
 
-    ChangeFileSettings authenticates with app master key 0: pass --zero-key (the publicly
-    known factory default of a fresh application) or --key-env NAME.
+    The template and the SDM settings go in under app master key 0: pass --zero-key (the
+    publicly known factory default of a fresh application) or --key-env NAME.
     """
     aid_bytes = _aid3(aid)
     file_no = int(file_id, 16)
@@ -1187,19 +1187,20 @@ def sdm_setup(
         ):
             raise click.Abort()
         dtx.select_application(aid_bytes)
-        # SDM can only be enabled at creation; free write lets the template go in plain.
-        dtx.create_std_data_file(file_no, size, comm=0x00, access=0xEEE0, sdm=True)
-        for off in range(0, len(template), 40):
-            chunk = template[off : off + 40]
-            st, _ = dtx.raw_command(
-                df.CMD_WRITE_DATA,
-                DesfireTransport.data_header(file_no, off, len(chunk)) + chunk,
-                context="WriteData (SDM template)",
-            )
-            if st != df.STATUS_OK:
-                raise df.DesfireError(st, "WriteData (SDM template)")
-        # Settings as in NXP AN12196; writing locks to key 0 once the template is in.
-        access = 0xE000
+        authenticate_ev2_first(dtx, 0, key)  # a wrong key stops here, before the file exists
+        dtx.select_application(aid_bytes)  # a plain command in a session desyncs its counter
+        # NXP AN12196 rights, set at creation so only key 0 can ever write the file.
+        access = df.READ_FREE_REST_KEY_0
+        # SDM can only be enabled at creation; MAC mode protects the template on its way in.
+        dtx.create_std_data_file(file_no, size, comm=df.COMM_MAC, access=access, sdm=True)
+        ev2 = authenticate_ev2_first(dtx, 0, key)
+        command_macked(
+            dtx,
+            ev2,
+            df.CMD_WRITE_DATA,
+            DesfireTransport.data_header(file_no, 0, len(template)) + template,
+            context="WriteData (SDM template)",
+        )
         settings = (
             bytes([0x40])
             + access.to_bytes(2, "little")
@@ -1208,7 +1209,6 @@ def sdm_setup(
             + le3(mac_off)
             + le3(mac_off)
         )
-        ev2 = authenticate_ev2_first(dtx, 0, key)
         change_file_settings(dtx, ev2, file_no, settings, context="ChangeFileSettings SDM")
     app.out.result(
         {"aid": aid.upper(), "file": f"{file_no:02X}", "sdm": True, "template": template.decode()},
