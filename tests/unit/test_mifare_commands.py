@@ -10,7 +10,7 @@ import json
 
 import pytest
 from _cardfakes import ResponseAdapter, run, run_both_modes, wire_session
-from test_ev2 import RNDB, ChangeKeyCard, FakeEv2Card, FullCard, file_settings
+from test_ev2 import RNDB, ChangeKeyCard, FakeEv2Card, FullCard, file_settings, full_command_data
 
 from cryptnox_id_cli.applets.mifare import desfire as df
 from cryptnox_id_cli.applets.mifare import ev2
@@ -252,28 +252,104 @@ def test_sdm_read_prints_the_ndef_text_as_written(monkeypatch, tail):
 READ_FREE_ELSE_KEY_0 = bytes.fromhex("00E0")
 
 
-class SdmSetupCard(Ev2Card):
-    """An EV3 that accepts the plain setup commands and decrypts ChangeFileSettings."""
+class SdmSession:
+    """The card side of a setup session: a MACed WriteData, chained over frames, then a
+    FULL ChangeFileSettings."""
 
-    def __init__(self) -> None:
-        super().__init__(bytes(16), ChangeKeyCard)
+    def __init__(self, k_enc: bytes, k_mac: bytes, ti: bytes) -> None:
+        self.s = ev2.Ev2Session(k_enc=k_enc, k_mac=k_mac, ti=ti)
+        self.template = b""
+        self.changed_settings = b""
+        self._cmd = 0
+        self._stream = b""
+
+    def _total(self) -> int:
+        """WriteData declares its length (header, data, MAC); the others fit one frame."""
+        if self._cmd != df.CMD_WRITE_DATA:
+            return len(self._stream)
+        return 7 + int.from_bytes(self._stream[4:7], "little") + 8
+
+    def transmit(self, raw: bytes):
+        cmd, body = raw[1], raw[5 : 5 + raw[4]]
+        if cmd != ev2.CMD_ADDITIONAL_FRAME:
+            self._cmd, self._stream = cmd, b""
+        self._stream += body
+        if len(self._stream) < self._total():
+            return [], 0x91, 0xAF
+        macked, mact = self._stream[:-8], self._stream[-8:]
+        assert self.s.command_mac(self._cmd, macked) == mact
+        if self._cmd == df.CMD_CHANGE_FILE_SETTINGS:
+            self.changed_settings = full_command_data(self.s, macked[1:])
+        elif self._cmd == df.CMD_WRITE_DATA:
+            self.template = macked[7:]
+        self.s.cmd_ctr += 1
+        return list(self.s.response_mac(0x00, b"")), 0x91, 0x00
+
+
+class SdmSetupCard(Ev2Card):
+    """An EV3 that creates the file and takes a keyless write only if its write right is
+    free; ``sessions`` record the rest."""
+
+    def __init__(self, key: bytes = bytes(16)) -> None:
+        super().__init__(key, SdmSession)
+        self.write_right: int | None = None
 
     def transmit(self, apdu):
-        cmd = bytes(apdu)[1]
-        if cmd == df.CMD_GET_VERSION:
+        raw = bytes(apdu)
+        if raw[1] == df.CMD_GET_VERSION:
             return list(bytes.fromhex(EV3_VERSION)), 0x91, 0x00
-        if cmd in (df.CMD_CREATE_STD_DATA_FILE, df.CMD_WRITE_DATA):
+        if raw[1] == df.CMD_CREATE_STD_DATA_FILE:
+            access = int.from_bytes(raw[7:9], "little")
+            self.write_right = (access >> df.Right.WRITE) & 0xF
             return [], 0x91, 0x00
+        if raw[1] == df.CMD_WRITE_DATA and self.key_no is None:
+            free = self.write_right == df.ACCESS_FREE
+            return [], 0x91, (0x00 if free else df.STATUS_AUTHENTICATION_ERROR)
         return super().transmit(apdu)
+
+
+SDM_SETUP = ["--yes", "mifare", "sdm", "setup", "--aid", "010203", "--file-id", "02"]
+SDM_TEMPLATE = b"https://cryptnox.example/t?picc=" + b"0" * 32 + b"&c=" + b"0" * 16
 
 
 def test_sdm_setup_leaves_the_file_free_to_read_and_writable_only_with_key_0(monkeypatch):
     card = SdmSetupCard()
     wire_session(monkeypatch, ResponseAdapter(card))
-    args = ["--yes", "mifare", "sdm", "setup", "--aid", "010203", "--file-id", "02"]
-    result = run([*args, "--zero-key"])
+    result = run([*SDM_SETUP, "--zero-key"])
     assert result.exit_code == 0, result.output
-    (change_file_settings,) = card.sessions
-    file_option, access = change_file_settings.key_data[0], change_file_settings.key_data[1:3]
+    setup = card.sessions[-1]
+    file_option, access = setup.changed_settings[0], setup.changed_settings[1:3]
     assert file_option == 0x40
     assert access == READ_FREE_ELSE_KEY_0
+
+
+#: File 02, SDM and MAC mode (0x41), read free and the rest key 0, 96 bytes.
+CREATE_SDM_FILE_02 = "90CD000007" + "02" + "41" + "00E0" + "600000" + "00"
+AUTHENTICATE_KEY_0 = "9071000002" + "0000" + "00"
+
+
+@pytest.mark.xfail(strict=True, reason="the template goes in plain into a file anyone can write")
+def test_sdm_setup_writes_the_template_under_key_0_into_a_file_only_key_0_can_write(monkeypatch):
+    card = SdmSetupCard()
+    conn = ResponseAdapter(card)
+    wire_session(monkeypatch, conn)
+    result = run([*SDM_SETUP, "--zero-key"])
+    assert result.exit_code == 0, result.output
+    assert CREATE_SDM_FILE_02 in conn.log
+    assert card.sessions[-1].template == SDM_TEMPLATE
+    auths = [i for i, command in enumerate(conn.log) if command.startswith("9071")]
+    assert [conn.log[i] for i in auths] == [AUTHENTICATE_KEY_0] * 2
+    sent = [command[:4] for command in conn.log]
+    assert sent.index(f"90{df.CMD_WRITE_DATA:02X}") > auths[-1]
+    create = conn.log.index(CREATE_SDM_FILE_02)
+    assert sent[create - 1] == f"90{df.CMD_SELECT_APPLICATION:02X}"
+
+
+@pytest.mark.xfail(strict=True, reason="the file is created before any key is checked")
+def test_sdm_setup_with_a_wrong_key_stops_before_the_file_exists(monkeypatch):
+    conn = ResponseAdapter(SdmSetupCard(key=bytes(range(16))))
+    wire_session(monkeypatch, conn)
+    result = run(["--json", *SDM_SETUP, "--zero-key"])
+    assert result.exit_code == df.DesfireError.exit_code, result.output
+    assert "AuthenticateEV2First" in result.stdout
+    assert not any(c.startswith(f"90{df.CMD_CREATE_STD_DATA_FILE:02X}") for c in conn.log)
