@@ -110,6 +110,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#delete-authenticated">Delete (authenticated)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#value-files">Value files</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#record-files">Record files</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#access-rights">Access rights</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#keys">Keys</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#secure-dynamic-messaging-sdm-sun">Secure Dynamic Messaging (SDM / SUN)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#format-the-picc-destructive">Format the PICC (destructive)</a></li>
@@ -247,6 +248,14 @@ FULL-mode value files.</p>
 simply has no records yet. <code class="docutils literal notranslate"><span class="pre">record</span> <span class="pre">create</span> <span class="pre">--full</span></code> makes a fully encrypted record
 file. <code class="docutils literal notranslate"><span class="pre">write</span></code>, <code class="docutils literal notranslate"><span class="pre">read</span></code> and <code class="docutils literal notranslate"><span class="pre">clear</span></code> ask for the file’s communication mode
 first and work on MAC and FULL-mode record files.</p>
+</section>
+<section id="access-rights">
+<h2>Access rights<a class="headerlink" href="#access-rights" title="Link to this heading"></a></h2>
+<p>The record and value commands read each file’s access rights along with its
+communication mode. A command whose right is free (<code class="docutils literal notranslate"><span class="pre">E</span></code>) runs in plain without
+authenticating when <code class="docutils literal notranslate"><span class="pre">--key-no</span></code> does not hold that right. An application can
+hide its file settings; it then shows them only after authenticating with the
+application master key, so use <code class="docutils literal notranslate"><span class="pre">--key-no</span> <span class="pre">0</span></code> there.</p>
 </section>
 <section id="keys">
 <h2>Keys<a class="headerlink" href="#keys" title="Link to this heading"></a></h2>
