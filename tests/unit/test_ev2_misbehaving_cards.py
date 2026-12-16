@@ -12,6 +12,7 @@ from test_ev2 import ChainCard, ChangeKeyCard, _full_answer, _mac_answer
 from cryptnox_id_cli.applets.mifare import desfire as df
 from cryptnox_id_cli.applets.mifare import ev2
 from cryptnox_id_cli.applets.mifare.desfire import DesfireError, DesfireTransport
+from cryptnox_id_cli.transport.errors import CryptnoxError
 from cryptnox_id_cli.transport.pcsc import CardSession
 
 KEY = bytes(16)
@@ -221,3 +222,10 @@ def test_change_file_settings_sends_the_settings_encrypted_behind_the_file_numbe
     assert wire.log[0].startswith("905F0000" + "19" + "02")  # Lc = file no + 16 enc + 8 MAC
     assert card.key_data[:3] == settings and card.key_data[3] == 0x80
     assert s.cmd_ctr == 1
+
+
+def test_get_key_settings_refuses_a_short_answer():
+    one_byte = b"\x0f"
+    answer = one_byte + session(ctr=1).response_mac(0x00, one_byte)
+    with pytest.raises(CryptnoxError, match="GetKeySettings: response too short \\(1 bytes\\)"):
+        ev2.get_key_settings(dtx(QueueConn([(answer, 0x91, 0x00)])), session())

@@ -30,12 +30,17 @@ from cryptography.hazmat.primitives.cmac import CMAC
 from cryptnox_id_cli.applets.mifare.desfire import (
     CMD_CHANGE_FILE_SETTINGS,
     CMD_CHANGE_KEY,
+    CMD_CHANGE_KEY_SETTINGS,
+    CMD_CREATE_STD_DATA_FILE,
     CMD_FORMAT_PICC,
     CMD_GET_FILE_SETTINGS,
+    CMD_GET_KEY_SETTINGS,
     STATUS_ADDITIONAL_FRAME,
     STATUS_OK,
     DesfireError,
     DesfireTransport,
+    KeySettings,
+    parse_key_settings,
 )
 from cryptnox_id_cli.transport.errors import CryptnoxError
 
@@ -398,6 +403,44 @@ def format_picc(
     settings survive. Must be authenticated with the PICC master key (AID 000000);
     sent in CommMode.MAC."""
     command_macked(transport, session, CMD_FORMAT_PICC, b"", context=context or "FormatPICC")
+
+
+def get_key_settings(transport: DesfireTransport, session: Ev2Session) -> KeySettings:
+    """GetKeySettings (CommMode.MAC) in the session."""
+    return parse_key_settings(
+        command_macked(transport, session, CMD_GET_KEY_SETTINGS, context="GetKeySettings")
+    )
+
+
+def change_key_settings(transport: DesfireTransport, session: Ev2Session, settings: int) -> None:
+    """ChangeKeySettings (CommMode.FULL) for the selected application, under its master key."""
+    command_full(
+        transport,
+        session,
+        CMD_CHANGE_KEY_SETTINGS,
+        plaintext=bytes([settings]),
+        context="ChangeKeySettings",
+    )
+
+
+def create_std_data_file(
+    transport: DesfireTransport,
+    session: Ev2Session,
+    file_no: int,
+    size: int,
+    *,
+    comm: int,
+    access: int,
+    sdm: bool,
+) -> None:
+    """CreateStdDataFile (CommMode.MAC) in the session, where file creation needs the key."""
+    command_macked(
+        transport,
+        session,
+        CMD_CREATE_STD_DATA_FILE,
+        DesfireTransport.std_data_file_args(file_no, size, comm=comm, access=access, sdm=sdm),
+        context="CreateStdDataFile",
+    )
 
 
 def get_file_settings(transport: DesfireTransport, session: Ev2Session, file_no: int) -> bytes:

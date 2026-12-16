@@ -37,10 +37,13 @@ from cryptnox_id_cli.applets.mifare.ev2 import (
     change_file_settings,
     change_key_cross,
     change_key_same,
+    change_key_settings,
     command_full,
     command_macked,
+    create_std_data_file,
     format_picc,
     get_file_settings,
+    get_key_settings,
     sdm_decrypt_picc,
     sdm_file_read_mac,
 )
@@ -1162,11 +1165,14 @@ def sdm_setup(
 ) -> None:
     """Create an SDM-enabled file, write its NDEF URL template, and configure SDM (EV3 only).
 
-    The template and the SDM settings go in under app master key 0: pass --zero-key (the
-    publicly known factory default of a fresh application) or --key-env NAME.
+    Everything goes in under the application master key (key 0): pass --zero-key (the
+    publicly known factory default of a fresh application) or --key-env NAME. Afterwards only
+    that key can create or delete files in the application.
     """
     aid_bytes = _aid3(aid)
     file_no = int(file_id, 16)
+    if not 0 <= file_no <= 0x1F:
+        raise click.BadParameter("file number is 00 to 1F", param_hint="--file-id")
     key = _resolve_aes_key(app, zero_key, key_env)
     prefix = (url + "?picc=").encode()
     picc_off = len(prefix)
@@ -1181,26 +1187,21 @@ def sdm_setup(
     with app.open_session() as session:
         dtx = DesfireTransport(session)
         _require_sdm(dtx)
-        app.out.warn("creates + configures an SDM file (EV3); needs an app with >=3 AES keys.")
+        app.out.warn(
+            "creates + configures an SDM file (EV3); needs an app with >=3 AES keys. Then only "
+            "the application master key can create or delete files in the application."
+        )
         if not app.yes and not click.confirm(
             f"Set up SDM on file {file_no:02X} of {aid.upper()}?", default=False
         ):
             raise click.Abort()
         dtx.select_application(aid_bytes)
-        authenticate_ev2_first(dtx, 0, key)  # a wrong key stops here, before the file exists
-        dtx.select_application(aid_bytes)  # a plain command in a session desyncs its counter
+        _require_free_file_number(dtx, file_no)
+        # A wrong key stops here, before anything on the card changes.
+        ev2 = authenticate_ev2_first(dtx, 0, key)
+        cleared = _prepare_sdm_application(dtx, ev2, aid)
         # NXP AN12196 rights, set at creation so only key 0 can ever write the file.
         access = df.READ_FREE_REST_KEY_0
-        # SDM can only be enabled at creation; MAC mode protects the template on its way in.
-        dtx.create_std_data_file(file_no, size, comm=df.COMM_MAC, access=access, sdm=True)
-        ev2 = authenticate_ev2_first(dtx, 0, key)
-        command_macked(
-            dtx,
-            ev2,
-            df.CMD_WRITE_DATA,
-            DesfireTransport.data_header(file_no, 0, len(template)) + template,
-            context="WriteData (SDM template)",
-        )
         settings = (
             bytes([0x40])
             + access.to_bytes(2, "little")
@@ -1209,14 +1210,85 @@ def sdm_setup(
             + le3(mac_off)
             + le3(mac_off)
         )
-        change_file_settings(dtx, ev2, file_no, settings, context="ChangeFileSettings SDM")
+        created = False
+        try:
+            # SDM is set only at creation; MAC mode guards the template once key 0 is secret.
+            create_std_data_file(dtx, ev2, file_no, size, comm=df.COMM_MAC, access=access, sdm=True)
+            created = True
+            command_macked(
+                dtx,
+                ev2,
+                df.CMD_WRITE_DATA,
+                DesfireTransport.data_header(file_no, 0, len(template)) + template,
+                context="WriteData (SDM template)",
+            )
+            change_file_settings(dtx, ev2, file_no, settings, context="ChangeFileSettings SDM")
+        except CryptnoxError:
+            _warn_what_is_left(app, aid, file_no, cleared=cleared, created=created)
+            raise
+    lines = [
+        f"[green]SDM configured[/green] on file {file_no:02X} of {aid.upper()}.",
+        f"  template: {escape(template.decode())}",
+        "  only the application master key can create or delete files in the application",
+    ]
+    if zero_key:
+        lines.append("  key 0 is still the all-zero factory key: change it before deployment")
     app.out.result(
         {"aid": aid.upper(), "file": f"{file_no:02X}", "sdm": True, "template": template.decode()},
-        lambda c: c.print(
-            f"[green]SDM configured[/green] on file {file_no:02X} of {aid.upper()}.\n"
-            f"  template: {template.decode()}"
-        ),
+        lambda c: c.print("\n".join(lines)),
     )
+
+
+def _require_free_file_number(dtx: DesfireTransport, file_no: int) -> None:
+    """A taken number would fail only after the application's key settings changed."""
+    try:
+        taken = dtx.file_ids()
+    except df.DesfireError as exc:
+        if exc.status in _SETTINGS_HIDDEN:
+            return  # the application hides its file list; the create reports the clash
+        raise
+    if file_no in taken:
+        raise CryptnoxError(
+            f"File {file_no:02X} already exists in this application; pick a free --file-id."
+        )
+
+
+def _warn_what_is_left(app: AppContext, aid: str, file_no: int, *, cleared: bool, created: bool):
+    """A stopped setup can leave changes that only key 0 can undo, so say which."""
+    if created:
+        app.out.warn(
+            f"file {file_no:02X} in {aid.upper()} is only partly set up, and only key 0 can "
+            "delete it: remove the application with `mifare app delete` and --key-env (or "
+            "--zero-key), then set it up again."
+        )
+    elif cleared:
+        app.out.warn(
+            f"free create/delete in {aid.upper()} is now cleared and no file was made: run "
+            "sdm setup again, with a free --file-id if the number was taken."
+        )
+
+
+def _prepare_sdm_application(dtx: DesfireTransport, ev2: Ev2Session, aid: str) -> bool:
+    """Before the SDM file exists: make sure the application has SDM's keys 1 and 2, and
+    leave creating and deleting files to its master key, so only key 0 can delete and
+    recreate the file. True when this cleared free create/delete."""
+    key_settings = get_key_settings(dtx, ev2)
+    if key_settings.max_keys < 3:
+        raise CryptnoxError(
+            f"Application {aid.upper()} has {key_settings.max_keys} key(s); SDM uses keys 1 "
+            "and 2, so it needs at least 3."
+        )
+    settings = key_settings.settings
+    if not settings & df.KeySetting.FREE_CREATE_DELETE:
+        return False
+    if not settings & df.KeySetting.SETTINGS_CHANGEABLE:
+        raise CryptnoxError(
+            f"Application {aid.upper()} lets anyone create and delete files, and its key "
+            f"settings (0x{settings:02X}) cannot change, so the SDM file could be deleted and "
+            "replaced without a key."
+        )
+    change_key_settings(dtx, ev2, settings & ~int(df.KeySetting.FREE_CREATE_DELETE))
+    return True
 
 
 @sdm_group.command("read")

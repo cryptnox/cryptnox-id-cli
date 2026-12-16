@@ -375,11 +375,6 @@ def test_sdm_setup_leaves_the_file_free_to_read_and_writable_only_with_key_0(mon
     assert access == READ_FREE_ELSE_KEY_0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="the file is created outside a session and free create/delete stays set",
-)
 def test_sdm_setup_clears_free_create_delete_then_creates_the_file_in_one_session(monkeypatch):
     card = SdmSetupCard()
     conn = ResponseAdapter(card)
@@ -409,7 +404,6 @@ def test_sdm_setup_with_a_wrong_key_stops_before_the_file_exists(monkeypatch):
     assert not any(c.startswith(f"90{df.CMD_CREATE_STD_DATA_FILE:02X}") for c in conn.log)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="free create/delete is never cleared")
 @pytest.mark.parametrize(
     ("key_settings", "locked", "max_keys"),
     [
@@ -427,7 +421,6 @@ def test_sdm_setup_clears_only_free_create_delete(monkeypatch, key_settings, loc
     assert card.sessions[-1].changed_key_settings == bytes([locked, 0x80]) + bytes(14)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="the file is created without a key")
 @pytest.mark.parametrize("key_settings", [0x0B, 0x03], ids=["changeable", "frozen"])
 def test_sdm_setup_without_free_create_delete_creates_the_file_with_the_key(
     monkeypatch, key_settings
@@ -442,9 +435,6 @@ def test_sdm_setup_without_free_create_delete_creates_the_file_with_the_key(
     assert setup.created == SDM_FILE_02
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="neither the keys nor the key settings are checked"
-)
 @pytest.mark.parametrize(
     ("card", "message"),
     [
@@ -468,7 +458,6 @@ def test_sdm_setup_stops_before_any_change(monkeypatch, card, message):
     assert not any(c.startswith(tuple(f"90{cmd:02X}" for cmd in changes)) for c in conn.log)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="any file number is taken")
 @pytest.mark.parametrize("file_id", ["20", "100", "-1"])
 def test_sdm_setup_refuses_a_file_number_out_of_range_before_any_card_contact(monkeypatch, file_id):
     conn = ResponseAdapter(SdmSetupCard())
@@ -480,7 +469,6 @@ def test_sdm_setup_refuses_a_file_number_out_of_range_before_any_card_contact(mo
     assert conn.log == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="the file list is not read")
 def test_sdm_setup_refuses_a_taken_file_number_before_authenticating(monkeypatch):
     card = SdmSetupCard(file_ids=bytes([0x01, 0x02]))
     conn = ResponseAdapter(card)
@@ -492,9 +480,6 @@ def test_sdm_setup_refuses_a_taken_file_number_before_authenticating(monkeypatch
     assert not any(command.startswith("9071") for command in conn.log)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="a failed step does not say what it left"
-)
 @pytest.mark.parametrize(
     ("refused", "left"),
     [
@@ -513,9 +498,6 @@ def test_sdm_setup_says_what_a_failed_step_left_behind(monkeypatch, refused, lef
     assert left in result.output
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the template goes through console markup"
-)
 def test_sdm_setup_prints_the_url_as_given(monkeypatch):
     wire_session(monkeypatch, ResponseAdapter(SdmSetupCard()))
     result = run([*SDM_SETUP, "--url", "https://x.example/[b]t", "--zero-key"])
@@ -523,7 +505,6 @@ def test_sdm_setup_prints_the_url_as_given(monkeypatch):
     assert "template: https://x.example/[b]t?picc=" in result.output
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="the file list is not read")
 def test_sdm_setup_stops_when_the_file_list_cannot_be_read(monkeypatch):
     illegal_command = 0x1C
     conn = ResponseAdapter(SdmSetupCard(), answers={"906F000000": (b"", 0x91, illegal_command)})

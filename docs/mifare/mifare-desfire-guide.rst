@@ -164,22 +164,36 @@ reports EV1 or EV2. The
 
 .. code-block:: console
 
-   $ cryptnox-id mifare sdm setup --aid CC0102 --file-id 02 --zero-key \
+   $ cryptnox-id mifare sdm setup --aid CC0102 --file-id 04 --zero-key \
         --url "https://example.com/t"
-   $ cryptnox-id mifare sdm read  --aid CC0102 --file-id 02
+   $ cryptnox-id mifare sdm read  --aid CC0102 --file-id 04
 
 ``sdm setup`` creates the file with the SDM option enabled (an EV3 file-creation
 property), writes the URL template, and configures UID + read-counter mirroring
 with the application's key 2 encrypting the mirrored data and key 1 keyed into
-the MAC. The file is free to read and writable only with application key 0 from
-its creation, and the template goes in under that key.
+the MAC. Everything goes in under the application master key (key 0): the file
+is free to read and writable only with that key from its creation, and ``sdm
+setup`` first leaves creating and deleting files in the application to it.
+``files create-standard``, ``value create`` and ``record create`` send no key, so
+in that application they fail with ``AUTHENTICATION_ERROR (0xAE)``. The card's
+PICC master key can still delete the whole application.
+
+``sdm setup`` stops before it changes anything when the key is wrong, the
+application has fewer than 3 keys, or the file number is taken. If it stops
+before it creates the file, run it again, with a free ``--file-id`` if the number
+was taken. If it stops after creating the file, ``mifare app delete`` with
+``--key-env`` (or ``--zero-key``) removes the application so it can be created and
+set up again; the card gets that memory back only from ``mifare format``.
+
 ``sdm read`` plays verification backend: it decrypts the mirror,
 checks the MAC, and reports the UID and read counter. Configuration and
 verification follow the public NXP application note AN12196.
 
-For production, rotate keys 1 and 2 away from the factory zero key first and
-keep them server-side; verify reads by checking the MAC **and** a strictly
-increasing counter per UID.
+For production, rotate key 0 and keys 1 and 2 away from the factory zero key
+before ``sdm setup``, run it with ``--key-env``, and keep keys 1 and 2
+server-side. Change the card's PICC master key too (``mifare keys
+picc-to-aes``). Verify reads by checking the MAC **and** a strictly increasing
+counter per UID.
 
 Format the PICC (destructive)
 -----------------------------

@@ -118,6 +118,12 @@ Deleting an application requires authentication. Pass ``--zero-key`` (factory
 default) or ``--key-env NAME``; the CLI then authenticates and sends a MACed
 DeleteApplication.
 
+**``0xAE AUTHENTICATION_ERROR`` on ``mifare files create-standard``, ``value create`` or
+``record create``.**
+The application has no free create/delete, for example after ``mifare sdm setup``,
+so creating a file needs the application master key, which these commands do not
+send. Create those files in another application.
+
 **``0x9D PERMISSION_DENIED`` on ``mifare write``.**
 The file's write access condition needs a key you have not authenticated with,
 or you authenticated with the wrong key number. Check ``--key-no`` and the

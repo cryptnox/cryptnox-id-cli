@@ -88,6 +88,14 @@ def test_file_settings_give_the_mode_and_who_holds_each_right():
     assert not access.free_for(1, right.WRITE, right.READ_WRITE)
 
 
+def test_key_settings_name_the_settings_the_key_type_and_the_key_count():
+    an_ev3_answer = bytes.fromhex("0F83")
+    key_settings = desfire.parse_key_settings(an_ev3_answer)
+    assert key_settings == (0x0F, 0x80, 3)
+    assert (key_settings.settings, key_settings.key_type, key_settings.max_keys) == (0x0F, 0x80, 3)
+    assert desfire.parse_key_settings(bytes.fromhex("2B8E")) == (0x2B, 0x80, 14)
+
+
 def test_parse_value():
     assert desfire.parse_value(bytes.fromhex("64000000")) == 100
     assert desfire.parse_value((-5).to_bytes(4, "little", signed=True)) == -5

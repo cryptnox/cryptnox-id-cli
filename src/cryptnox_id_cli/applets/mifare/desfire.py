@@ -11,7 +11,8 @@ with ``90 AF 00 00 00`` until the status is final.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import IntEnum
+from enum import IntEnum, IntFlag
+from typing import NamedTuple
 
 from cryptnox_id_cli.transport.errors import CryptnoxError, InputError
 from cryptnox_id_cli.transport.pcsc import CardSession
@@ -70,6 +71,15 @@ class Right(IntEnum):
 
 
 READ_FREE_REST_KEY_0 = ACCESS_FREE << Right.READ
+
+
+class KeySetting(IntFlag):
+    """The low bits of an application's key settings (GetKeySettings, first byte)."""
+
+    MASTER_KEY_CHANGEABLE = 0x01
+    FREE_DIRECTORY_LIST = 0x02
+    FREE_CREATE_DELETE = 0x04
+    SETTINGS_CHANGEABLE = 0x08
 
 
 _STATUS = {
@@ -238,6 +248,21 @@ def parse_file_settings(data: bytes) -> FileAccess:
     return FileAccess(comm=data[1] & 0x03, rights=int.from_bytes(data[2:4], "little"))
 
 
+class KeySettings(NamedTuple):
+    """GetKeySettings: the settings byte (``KeySetting`` bits), the key type bits (0x00 =
+    DES/2K3DES, 0x40 = 3K3DES, 0x80 = AES) and the number of keys."""
+
+    settings: int
+    key_type: int
+    max_keys: int
+
+
+def parse_key_settings(data: bytes) -> KeySettings:
+    if len(data) < 2:
+        raise CryptnoxError(f"GetKeySettings: response too short ({len(data)} bytes)")
+    return KeySettings(data[0], data[1] & 0xC0, data[1] & 0x0F)
+
+
 class DesfireTransport:
     """Sends DESFire native commands and reassembles 0x91AF multi-frame responses."""
 
@@ -303,16 +328,10 @@ class DesfireTransport:
     def file_ids(self) -> list[int]:
         return list(self.command(CMD_GET_FILE_IDS, context="GetFileIDs"))
 
-    def get_key_settings(self) -> tuple[int, int, int]:
-        """GetKeySettings for the selected application: (settings, key_type_bits, max_keys).
-
-        ``key_type_bits`` is the top two bits of the second byte: 0x00 = DES/2K3DES,
-        0x40 = 3K3DES, 0x80 = AES. Readable without authentication when the settings
-        permit (the factory default does)."""
-        data = self.command(CMD_GET_KEY_SETTINGS, context="GetKeySettings")
-        if len(data) < 2:
-            raise CryptnoxError(f"GetKeySettings: response too short ({len(data)} bytes)")
-        return data[0], data[1] & 0xC0, data[1] & 0x0F
+    def get_key_settings(self) -> KeySettings:
+        """GetKeySettings for the selected application, in plain. Readable without
+        authentication when the settings permit (the factory default does)."""
+        return parse_key_settings(self.command(CMD_GET_KEY_SETTINGS, context="GetKeySettings"))
 
     def file_settings(self, file_no: int) -> FileAccess:
         """GetFileSettings in plain, before authenticating."""
@@ -350,13 +369,18 @@ class DesfireTransport:
         ``sdm=True`` sets the FileOption SDM bit (0x40) so the file can later carry a
         Secure Dynamic Messaging config (EV3; SDM must be enabled at creation). The SDM
         details themselves are applied with ChangeFileSettings - see ev2.change_file_settings."""
+        data = self.std_data_file_args(file_no, size, comm=comm, access=access, sdm=sdm)
+        self.command(CMD_CREATE_STD_DATA_FILE, data, context="CreateStdDataFile")
+
+    @staticmethod
+    def std_data_file_args(file_no: int, size: int, *, comm: int, access: int, sdm: bool) -> bytes:
+        """CreateStdDataFile's data: file number, FileOption, access rights, size."""
         file_option = (comm & 0x03) | (0x40 if sdm else 0x00)
-        data = (
+        return (
             bytes([file_no, file_option])
             + access.to_bytes(2, "little")
             + size.to_bytes(3, "little")
         )
-        self.command(CMD_CREATE_STD_DATA_FILE, data, context="CreateStdDataFile")
 
     def create_value_file(
         self,
