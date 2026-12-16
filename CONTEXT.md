@@ -178,6 +178,10 @@ _Avoid_: SUN (the message SDM produces, not the mechanism)
 A file access right set to ``E``: the card grants that operation without a key, and talks
 plain to a key that does not hold the right.
 
+**Free create/delete**:
+An application key setting that lets anyone create and delete files in the application.
+``sdm setup`` clears it, leaving both to the application master key.
+
 **Hidden file settings**:
 An application without free directory listing answers GetFileSettings only in an EV2
 session with its application master key.

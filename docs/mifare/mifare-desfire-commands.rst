@@ -63,7 +63,8 @@ Secure Dynamic Messaging (EV3)
 
 .. code-block:: text
 
-   mifare sdm setup     create + configure an SDM/SUN file with a URL template
+   mifare sdm setup     create + configure an SDM/SUN file with a URL template;
+                        then only key 0 creates or deletes files in the application
    mifare sdm read      read the file, decrypt the PICC mirror, verify the MAC
 
 See the :doc:`/mifare/quick-start-a-tamper-evident-nfc-tag-sdm-sun` for the end-to-end flow.

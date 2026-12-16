@@ -64,6 +64,9 @@ class _FakeDtx:
     def file_settings(self, file_no):
         return df.FileAccess(comm=df.COMM_MAC, rights=0x0000)
 
+    def file_ids(self):
+        return []
+
     def raw_command(self, cmd, data=b"", context=""):
         return df.STATUS_OK, b""
 
@@ -93,6 +96,19 @@ def _wire(monkeypatch):
         mifare_cmd,
         "change_file_settings",
         lambda *a, **k: calls["macked"].append("ChangeFileSettings SDM"),
+    )
+    monkeypatch.setattr(
+        mifare_cmd, "get_key_settings", lambda dtx, ev2: df.KeySettings(0x0F, 0x80, 3)
+    )
+    monkeypatch.setattr(
+        mifare_cmd,
+        "create_std_data_file",
+        lambda *a, **k: calls["macked"].append("CreateStdDataFile"),
+    )
+    monkeypatch.setattr(
+        mifare_cmd,
+        "change_key_settings",
+        lambda dtx, ev2, settings: calls["macked"].append("ChangeKeySettings"),
     )
     return calls
 
@@ -170,6 +186,14 @@ def test_record_clear_proceeds_with_yes(monkeypatch):
 
 
 # -- mifare sdm setup ------------------------------------------------------- #
+
+
+def test_sdm_setup_declined_confirmation_changes_nothing(monkeypatch):
+    calls = _wire(monkeypatch)
+    result = _run([*SDM_SETUP_ARGS, "--zero-key"], input="n\n")
+    assert result.exit_code != 0
+    assert calls["auth"] is None, "authenticated despite the declined confirmation"
+    assert calls["macked"] == []
 
 
 def test_sdm_setup_requires_an_explicit_key_choice(monkeypatch):

@@ -42,8 +42,9 @@ Step 2 — set up the SDM file
 ----------------------------
 
 One command creates the file (SDM must be enabled at file creation on EV3),
-writes an NDEF-style URL template with placeholders for the two mirrors, and
-configures the SDM options:
+writes an NDEF-style URL template with placeholders for the two mirrors,
+configures the SDM options, and leaves creating and deleting files in the
+application to its master key:
 
 .. code-block:: console
 
@@ -86,9 +87,10 @@ Scope and production notes
   Type 4 application layout — that is an
   integration step outside this quick start.
 * **Rotate the keys.** The demo runs with the factory all-zero application
-  keys. For production, change keys 1 and 2 (and the application master key)
-  first — ``mifare keys change``, see :doc:`/mifare/mifare-desfire-guide` — and keep
-  the verification keys server-side only.
+  keys. For production, change keys 1 and 2 and the application master key
+  first (``mifare keys change``, see :doc:`/mifare/mifare-desfire-guide`), and keep
+  the verification keys server-side only. Change the card's PICC master key too
+  (``mifare keys picc-to-aes``): it can delete the whole application.
 * A verification backend should also check the read counter is **strictly
   increasing** per UID to reject replays of older URLs.
 
