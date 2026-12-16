@@ -186,8 +186,9 @@ all-zero:</p>
 <section id="step-2-set-up-the-sdm-file">
 <h2>Step 2 — set up the SDM file<a class="headerlink" href="#step-2-set-up-the-sdm-file" title="Link to this heading"></a></h2>
 <p>One command creates the file (SDM must be enabled at file creation on EV3),
-writes an NDEF-style URL template with placeholders for the two mirrors, and
-configures the SDM options:</p>
+writes an NDEF-style URL template with placeholders for the two mirrors,
+configures the SDM options, and leaves creating and deleting files in the
+application to its master key:</p>
 <div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>cryptnox-id<span class="w"> </span>mifare<span class="w"> </span>sdm<span class="w"> </span>setup<span class="w"> </span>--aid<span class="w"> </span>CC0102<span class="w"> </span>--file-id<span class="w"> </span><span class="m">02</span><span class="w"> </span>--zero-key<span class="w"> </span><span class="se">\</span>
 <span class="w">     </span>--url<span class="w"> </span><span class="s2">"https://example.com/t"</span>
 </pre></div>
@@ -225,9 +226,10 @@ as a <em>phone-tappable</em> NFC tag additionally requires the standard NDEF
 Type 4 application layout — that is an
 integration step outside this quick start.</p></li>
 <li><p><strong>Rotate the keys.</strong> The demo runs with the factory all-zero application
-keys. For production, change keys 1 and 2 (and the application master key)
-first — <code class="docutils literal notranslate"><span class="pre">mifare</span> <span class="pre">keys</span> <span class="pre">change</span></code>, see <a class="reference internal" href="mifare-desfire-guide.html"><span class="doc">MIFARE DESFire guide</span></a> — and keep
-the verification keys server-side only.</p></li>
+keys. For production, change keys 1 and 2 and the application master key
+first (<code class="docutils literal notranslate"><span class="pre">mifare</span> <span class="pre">keys</span> <span class="pre">change</span></code>, see <a class="reference internal" href="mifare-desfire-guide.html"><span class="doc">MIFARE DESFire guide</span></a>), and keep
+the verification keys server-side only. Change the card’s PICC master key too
+(<code class="docutils literal notranslate"><span class="pre">mifare</span> <span class="pre">keys</span> <span class="pre">picc-to-aes</span></code>): it can delete the whole application.</p></li>
 <li><p>A verification backend should also check the read counter is <strong>strictly
 increasing</strong> per UID to reject replays of older URLs.</p></li>
 </ul>

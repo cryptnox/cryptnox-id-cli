@@ -290,22 +290,34 @@ free-read file on every read: a self-authenticating NFC tag. DESFire EV2 does
 not support SDM, and <code class="docutils literal notranslate"><span class="pre">mifare</span> <span class="pre">sdm</span></code> refuses a card whose <code class="docutils literal notranslate"><span class="pre">mifare</span> <span class="pre">version</span></code>
 reports EV1 or EV2. The
 <a class="reference internal" href="quick-start-a-tamper-evident-nfc-tag-sdm-sun.html"><span class="doc">Quick start: a tamper-evident NFC tag (SDM/SUN)</span></a> walks through it end to end; the short form:</p>
-<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>cryptnox-id<span class="w"> </span>mifare<span class="w"> </span>sdm<span class="w"> </span>setup<span class="w"> </span>--aid<span class="w"> </span>CC0102<span class="w"> </span>--file-id<span class="w"> </span><span class="m">02</span><span class="w"> </span>--zero-key<span class="w"> </span><span class="se">\</span>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>cryptnox-id<span class="w"> </span>mifare<span class="w"> </span>sdm<span class="w"> </span>setup<span class="w"> </span>--aid<span class="w"> </span>CC0102<span class="w"> </span>--file-id<span class="w"> </span><span class="m">04</span><span class="w"> </span>--zero-key<span class="w"> </span><span class="se">\</span>
 <span class="w">     </span>--url<span class="w"> </span><span class="s2">"https://example.com/t"</span>
-<span class="gp">$ </span>cryptnox-id<span class="w"> </span>mifare<span class="w"> </span>sdm<span class="w"> </span><span class="nb">read</span><span class="w">  </span>--aid<span class="w"> </span>CC0102<span class="w"> </span>--file-id<span class="w"> </span><span class="m">02</span>
+<span class="gp">$ </span>cryptnox-id<span class="w"> </span>mifare<span class="w"> </span>sdm<span class="w"> </span><span class="nb">read</span><span class="w">  </span>--aid<span class="w"> </span>CC0102<span class="w"> </span>--file-id<span class="w"> </span><span class="m">04</span>
 </pre></div>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">sdm</span> <span class="pre">setup</span></code> creates the file with the SDM option enabled (an EV3 file-creation
 property), writes the URL template, and configures UID + read-counter mirroring
 with the application’s key 2 encrypting the mirrored data and key 1 keyed into
-the MAC. The file is free to read and writable only with application key 0 from
-its creation, and the template goes in under that key.
-<code class="docutils literal notranslate"><span class="pre">sdm</span> <span class="pre">read</span></code> plays verification backend: it decrypts the mirror,
+the MAC. Everything goes in under the application master key (key 0): the file
+is free to read and writable only with that key from its creation, and <code class="docutils literal notranslate"><span class="pre">sdm</span>
+<span class="pre">setup</span></code> first leaves creating and deleting files in the application to it.
+<code class="docutils literal notranslate"><span class="pre">files</span> <span class="pre">create-standard</span></code>, <code class="docutils literal notranslate"><span class="pre">value</span> <span class="pre">create</span></code> and <code class="docutils literal notranslate"><span class="pre">record</span> <span class="pre">create</span></code> send no key, so
+in that application they fail with <code class="docutils literal notranslate"><span class="pre">AUTHENTICATION_ERROR</span> <span class="pre">(0xAE)</span></code>. The card’s
+PICC master key can still delete the whole application.</p>
+<p><code class="docutils literal notranslate"><span class="pre">sdm</span> <span class="pre">setup</span></code> stops before it changes anything when the key is wrong, the
+application has fewer than 3 keys, or the file number is taken. If it stops
+before it creates the file, run it again, with a free <code class="docutils literal notranslate"><span class="pre">--file-id</span></code> if the number
+was taken. If it stops after creating the file, <code class="docutils literal notranslate"><span class="pre">mifare</span> <span class="pre">app</span> <span class="pre">delete</span></code> with
+<code class="docutils literal notranslate"><span class="pre">--key-env</span></code> (or <code class="docutils literal notranslate"><span class="pre">--zero-key</span></code>) removes the application so it can be created and
+set up again; the card gets that memory back only from <code class="docutils literal notranslate"><span class="pre">mifare</span> <span class="pre">format</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">sdm</span> <span class="pre">read</span></code> plays verification backend: it decrypts the mirror,
 checks the MAC, and reports the UID and read counter. Configuration and
 verification follow the public NXP application note AN12196.</p>
-<p>For production, rotate keys 1 and 2 away from the factory zero key first and
-keep them server-side; verify reads by checking the MAC <strong>and</strong> a strictly
-increasing counter per UID.</p>
+<p>For production, rotate key 0 and keys 1 and 2 away from the factory zero key
+before <code class="docutils literal notranslate"><span class="pre">sdm</span> <span class="pre">setup</span></code>, run it with <code class="docutils literal notranslate"><span class="pre">--key-env</span></code>, and keep keys 1 and 2
+server-side. Change the card’s PICC master key too (<code class="docutils literal notranslate"><span class="pre">mifare</span> <span class="pre">keys</span>
+<span class="pre">picc-to-aes</span></code>). Verify reads by checking the MAC <strong>and</strong> a strictly increasing
+counter per UID.</p>
 </section>
 <section id="format-the-picc-destructive">
 <h2>Format the PICC (destructive)<a class="headerlink" href="#format-the-picc-destructive" title="Link to this heading"></a></h2>

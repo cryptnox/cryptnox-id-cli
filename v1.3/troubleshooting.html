@@ -253,6 +253,11 @@ listing needs the admin role. Version, state and config are still readable.</p>
 Deleting an application requires authentication. Pass <code class="docutils literal notranslate"><span class="pre">--zero-key</span></code> (factory
 default) or <code class="docutils literal notranslate"><span class="pre">--key-env</span> <span class="pre">NAME</span></code>; the CLI then authenticates and sends a MACed
 DeleteApplication.</p>
+<p><strong>``0xAE AUTHENTICATION_ERROR`` on ``mifare files create-standard``, ``value create`` or
+``record create``.</strong>
+The application has no free create/delete, for example after <code class="docutils literal notranslate"><span class="pre">mifare</span> <span class="pre">sdm</span> <span class="pre">setup</span></code>,
+so creating a file needs the application master key, which these commands do not
+send. Create those files in another application.</p>
 <p><strong>``0x9D PERMISSION_DENIED`` on ``mifare write``.</strong>
 The file’s write access condition needs a key you have not authenticated with,
 or you authenticated with the wrong key number. Check <code class="docutils literal notranslate"><span class="pre">--key-no</span></code> and the
