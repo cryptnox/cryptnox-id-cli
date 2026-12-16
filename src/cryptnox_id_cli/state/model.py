@@ -123,6 +123,8 @@ class CardState:
     desfire_version: dict[str, object] | None = None
     genuine_leaf_subject: str | None = None
     genuine_info: str | None = None  # raw GET INFO bytes, hex
+    #: The sentence a report prints beside ``genuine``.
+    genuine_note: str | None = None
     notes: list[str] = field(default_factory=list)
 
     @property

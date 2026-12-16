@@ -153,7 +153,10 @@ just theirs. The section shapes:
 ``refused_on_interface`` is ``true`` when the card answered the PIN or PUK probe
 with 6982, which a contactless reader gets because every built-in profile but
 ``ms-logon-nfc`` makes both contact-only; ``configured``, ``blocked`` and
-``retries_remaining`` are then ``null``: unknown, not false.
+``retries_remaining`` are then ``null``: unknown, not false. A refused probe
+does not lower the personalization state: with the mandatory objects present
+the card reports ``PivPersonalized``, read from the objects alone, since the
+interface hides whether the PIN holds a value.
 
 ``state`` names what the card answered, and ``interface`` is ``contact``,
 ``contactless`` or ``unknown``. ``contact`` comes only from the applet's own
@@ -222,12 +225,21 @@ re-present the card, and check the reader passes native DESFire APDUs.
 .. code-block:: json
 
    {"state": "GenuinenessPersonalized", "leaf_subject": "...",
-    "info": "<hex>", "note": "state only; run `genuine verify` to prove ..."}
+    "info": "<hex>", "note": "Genuineness reported from the card only; run `genuine verify` to prove ..."}
 
 .. code-block:: json
 
    {"state": "GenuinenessNotPresent",
-    "note": "genuineness applet not found (contact-only; absent over contactless)."}
+    "note": "No genuineness applet answered. It is contact-only: over a contactless interface it never does."}
+
+.. code-block:: json
+
+   {"state": "GenuinenessNeedsContactReader",
+    "note": "Genuineness applet is contact-only; it does not answer over a contactless interface. Use a contact reader to check it."}
+
+The ``genuine`` section is the same reading as ``card.state.genuine`` in
+``report full``: on a contactless reader (DESFire answers, the applet does
+not) both say ``GenuinenessNeedsContactReader``.
 
 A section may also report ``{"state": "Unknown", "error": "<message>"}`` when a
 probe fails. Nothing in any report contains a PIN, key, or private material —

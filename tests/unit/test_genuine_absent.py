@@ -71,6 +71,8 @@ def test_detector_points_a_fido2_card_at_fido2_attestation(mock_connection, fido
     detector._detect_genuineness(st)
     assert st.genuine == GenuinenessState.NOT_PRESENT
     assert any("FIDO2 attestation" in n for n in st.notes) is noted
+    assert st.genuine_note is not None
+    assert ("FIDO2 attestation" in st.genuine_note) is noted
 
 
 def test_the_hint_names_fido2_attestation():

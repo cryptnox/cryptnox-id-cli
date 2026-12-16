@@ -16,6 +16,7 @@ import json
 
 import _cardfakes
 import pytest
+from _cardfakes import PIV_GET_CCC, PIV_GET_CHUID
 
 from cryptnox_id_cli.applets.piv import verifier
 from cryptnox_id_cli.applets.piv.piv import PivApplet
@@ -128,8 +129,48 @@ def test_detector_notes_the_interface_and_keeps_the_card_structured(
     st = _detect(_card(mock_connection, PICC_ATR, pin_sw, puk_sw), PICC_READER)
     assert (st.piv_pin and st.piv_pin.refused) or (st.piv_puk and st.piv_puk.refused)
     assert any("contact reader" in n for n in st.notes)
-    # No object answered (6A82) and a probe was refused: that verifier exists (a missing
-    # one answers 6A88), so this is not a pre-personalized card.
+    # The refusal comes before the value check, so the verifier may hold a value.
+    assert st.piv == PivState.PARTIALLY_PERSONALIZED
+
+
+def test_detector_keeps_a_personalized_card_personalized_over_contactless(mock_connection):
+    """Refused probes do not lower the rung: the objects decide it."""
+    exchanges = {
+        SELECT_PIV: f"{APT}|9000",
+        PROBE_PIN: "|6982",
+        PROBE_PUK: "|6982",
+        PIV_GET_CHUID: "5304AABBCCDD|9000",
+        PIV_GET_CCC: "|6982",
+    }
+    st = _detect(mock_connection(PICC_ATR, exchanges, []), PICC_READER)
+    assert st.piv_pin is not None and st.piv_pin.configured is None
+    assert st.piv_objects["chuid"] is True and st.piv_objects["ccc"] is True
+    assert st.piv == PivState.PERSONALIZED
+    assert any("contact reader" in n for n in st.notes)
+
+
+def test_detector_reads_the_same_rung_over_contact(mock_connection):
+    exchanges = {
+        SELECT_PIV: f"{APT}|9000",
+        PROBE_PIN: "|63C3",
+        PROBE_PUK: "|63C5",
+        PIV_GET_CHUID: "5304AABBCCDD|9000",
+        PIV_GET_CCC: "5302F001|9000",
+    }
+    st = _detect(mock_connection(CONTACT_ATR, exchanges, []), CONTACT_READER)
+    assert st.piv == PivState.PERSONALIZED
+
+
+@pytest.mark.parametrize("pin_sw", ["6F00", "6D00"])
+def test_an_unreadable_probe_answer_still_lowers_the_rung(mock_connection, pin_sw):
+    exchanges = {
+        SELECT_PIV: f"{APT}|9000",
+        PROBE_PIN: f"|{pin_sw}",
+        PROBE_PUK: "|63C5",
+        PIV_GET_CHUID: "5304AABBCCDD|9000",
+        PIV_GET_CCC: "5302F001|9000",
+    }
+    st = _detect(mock_connection(CONTACT_ATR, exchanges, []), CONTACT_READER)
     assert st.piv == PivState.PARTIALLY_PERSONALIZED
 
 

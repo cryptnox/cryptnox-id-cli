@@ -60,11 +60,13 @@ class StateDetector:
         self,
         session: CardSession,
         *,
+        probe_piv: bool = True,
         probe_fido: bool = True,
         probe_desfire: bool = True,
         probe_genuine: bool = True,
     ) -> None:
         self.s = session
+        self.probe_piv = probe_piv
         self.probe_fido = probe_fido
         self.probe_desfire = probe_desfire
         self.probe_genuine = probe_genuine
@@ -86,7 +88,8 @@ class StateDetector:
         # before any SELECT leaves a JavaCard applet answering the interface.
         if self.probe_desfire:
             self._detect_desfire(st)
-        self._detect_piv(st)
+        if self.probe_piv:
+            self._detect_piv(st)
         if self.probe_fido:
             self._detect_fido(st)
         if self.probe_genuine:
@@ -139,11 +142,12 @@ class StateDetector:
         any_verifier = counts_as_set(st.piv_pin) or counts_as_set(st.piv_puk)
         any_object = any(present.values())
         mandatory_present = all(present.get(n) for n in _MANDATORY)
+        # The applet refuses the interface before it looks at the value, so 6982 says nothing.
+        pin_refused = st.piv_pin is not None and st.piv_pin.refused
 
-        # 6982 means the verifier exists (a missing one answers 6A88).
         if not any_verifier and not any_object and not verifier_refused:
             st.piv = PivState.PRE_PERSONALIZED
-        elif mandatory_present and counts_as_set(st.piv_pin):
+        elif mandatory_present and (counts_as_set(st.piv_pin) or pin_refused):
             st.piv = PivState.PERSONALIZED
         else:
             st.piv = PivState.PARTIALLY_PERSONALIZED
@@ -206,9 +210,14 @@ class StateDetector:
             if resp.sw == 0x6700:  # same case-4 quirk as the applet SELECTs: retry without Le
                 self.s.transmit(APDU(0x00, 0xA4, 0x04, 0x00), context="SELECT default (no Le)")
 
+    def _genuine_note(self, st: CardState, text: str, *, card_note: bool = True) -> None:
+        st.genuine_note = text
+        if card_note:
+            st.notes.append(text)
+
     def _detect_genuineness(self, st: CardState) -> None:
-        """Detect the Cryptnox genuineness / attestation applet (read-only): SELECT,
-        then GET INFO + GET CERT to tell present-but-blank from personalized. The
+        """Detect the Cryptnox genuineness applet (read-only): SELECT, then GET INFO
+        + GET CERT to tell present-but-blank from personalized. The
         applet is contact-only, so 6A82 over a contactless interface (DESFire
         reachable) is reported as NEEDS_CONTACT_READER, not a plain absence.
 
@@ -220,21 +229,30 @@ class StateDetector:
             present = gen.try_select()
         except CryptnoxError as exc:
             st.genuine = GenuinenessState.UNKNOWN
-            st.notes.append(f"Genuineness select error: {exc}")
+            self._genuine_note(st, f"Genuineness select error: {exc}")
             return
         if not present:
             if st.desfire in (DesfireState.REACHABLE, DesfireState.NO_ANSWER_CONTACTLESS):
                 st.genuine = GenuinenessState.NEEDS_CONTACT_READER
-                st.notes.append(
+                self._genuine_note(
+                    st,
                     "Genuineness applet is contact-only; it does not answer over a "
-                    "contactless interface. Use a contact reader to check it."
+                    "contactless interface. Use a contact reader to check it.",
                 )
             else:
                 st.genuine = GenuinenessState.NOT_PRESENT
                 if st.fido in (FidoState.SELECTABLE, FidoState.PERSONALIZED):
-                    st.notes.append(
+                    self._genuine_note(
+                        st,
                         "No genuineness applet: production cards with FIDO2 do not carry it; "
-                        "their FIDO2 attestation shows that the card is genuine."
+                        "their FIDO2 attestation shows that the card is genuine.",
+                    )
+                else:
+                    self._genuine_note(
+                        st,
+                        "No genuineness applet answered. It is contact-only: over a "
+                        "contactless interface it never does.",
+                        card_note=False,
                     )
             return
 
@@ -256,9 +274,10 @@ class StateDetector:
                 ).subject.rfc4514_string()
         else:
             st.genuine = GenuinenessState.PRESENT
-        st.notes.append(
+        self._genuine_note(
+            st,
             "Genuineness reported from the card only; run `genuine verify` to prove "
-            "the device key (ATTEST) and the certificate chain."
+            "the device key (ATTEST) and the certificate chain.",
         )
 
     # -------------------------------------------------------------- DESFire #
