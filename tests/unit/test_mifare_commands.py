@@ -7,6 +7,7 @@ the session seam."""
 from __future__ import annotations
 
 import json
+from functools import partial
 
 import pytest
 from _cardfakes import ResponseAdapter, run, run_both_modes, wire_session
@@ -14,6 +15,7 @@ from test_ev2 import RNDB, ChangeKeyCard, FakeEv2Card, FullCard, file_settings, 
 
 from cryptnox_id_cli.applets.mifare import desfire as df
 from cryptnox_id_cli.applets.mifare import ev2
+from cryptnox_id_cli.transport.errors import CryptnoxError
 
 TI = bytes.fromhex("A1B2C3D4")
 NEW_KEY = bytes(range(16, 32))
@@ -253,13 +255,27 @@ READ_FREE_ELSE_KEY_0 = bytes.fromhex("00E0")
 
 
 class SdmSession:
-    """The card side of a setup session: a MACed WriteData, chained over frames, then a
-    FULL ChangeFileSettings."""
+    """The card side of a setup session: each MACed command, WriteData chained over frames,
+    and the FULL ChangeKeySettings and ChangeFileSettings decrypted."""
 
-    def __init__(self, k_enc: bytes, k_mac: bytes, ti: bytes) -> None:
+    def __init__(
+        self,
+        k_enc: bytes,
+        k_mac: bytes,
+        ti: bytes,
+        key_settings: int = 0x0F,
+        max_keys: int = 3,
+        refuse: dict[int, int] | None = None,
+    ) -> None:
         self.s = ev2.Ev2Session(k_enc=k_enc, k_mac=k_mac, ti=ti)
+        self.key_settings = key_settings
+        self.max_keys = max_keys
+        self.refuse = refuse or {}
+        self.commands: list[int] = []
+        self.created = b""
         self.template = b""
         self.changed_settings = b""
+        self.changed_key_settings = b""
         self._cmd = 0
         self._stream = b""
 
@@ -278,38 +294,74 @@ class SdmSession:
             return [], 0x91, 0xAF
         macked, mact = self._stream[:-8], self._stream[-8:]
         assert self.s.command_mac(self._cmd, macked) == mact
-        if self._cmd == df.CMD_CHANGE_FILE_SETTINGS:
-            self.changed_settings = full_command_data(self.s, macked[1:])
+        self.commands.append(self._cmd)
+        if self._cmd in self.refuse:
+            return [], 0x91, self.refuse[self._cmd]
+        if self._cmd == df.CMD_CREATE_STD_DATA_FILE:
+            self.created = macked
         elif self._cmd == df.CMD_WRITE_DATA:
             self.template = macked[7:]
+        elif self._cmd == df.CMD_CHANGE_FILE_SETTINGS:
+            self.changed_settings = full_command_data(self.s, macked[1:])
+        elif self._cmd == df.CMD_CHANGE_KEY_SETTINGS:
+            self.changed_key_settings = full_command_data(self.s, macked)
         self.s.cmd_ctr += 1
-        return list(self.s.response_mac(0x00, b"")), 0x91, 0x00
+        if self._cmd == df.CMD_GET_KEY_SETTINGS:
+            aes = 0x80
+            reply = bytes([self.key_settings, aes | self.max_keys])
+        else:
+            reply = b""
+        return list(reply + self.s.response_mac(0x00, reply)), 0x91, 0x00
+
+
+FREE_DIRECTORY_LIST = 0x02
+FREE_CREATE_DELETE = 0x04
 
 
 class SdmSetupCard(Ev2Card):
-    """An EV3 that creates the file and takes a keyless write only if its write right is
-    free; ``sessions`` record the rest."""
+    """An EV3 whose application has ``key_settings``, ``max_keys`` and ``file_ids``;
+    ``sessions`` record what each EV2 session received, and ``refuse`` maps a session
+    command to the status the card answers it with."""
 
-    def __init__(self, key: bytes = bytes(16)) -> None:
-        super().__init__(key, SdmSession)
-        self.write_right: int | None = None
+    def __init__(
+        self,
+        key: bytes = bytes(16),
+        key_settings: int = 0x0F,
+        max_keys: int = 3,
+        file_ids: bytes = b"",
+        refuse: dict[int, int] | None = None,
+    ) -> None:
+        session = partial(SdmSession, key_settings=key_settings, max_keys=max_keys, refuse=refuse)
+        super().__init__(key, session)
+        self.key_settings = key_settings
+        self.file_ids = file_ids
 
     def transmit(self, apdu):
         raw = bytes(apdu)
         if raw[1] == df.CMD_GET_VERSION:
             return list(bytes.fromhex(EV3_VERSION)), 0x91, 0x00
-        if raw[1] == df.CMD_CREATE_STD_DATA_FILE:
-            access = int.from_bytes(raw[7:9], "little")
-            self.write_right = (access >> df.Right.WRITE) & 0xF
-            return [], 0x91, 0x00
-        if raw[1] == df.CMD_WRITE_DATA and self.key_no is None:
-            free = self.write_right == df.ACCESS_FREE
+        if raw[1] == df.CMD_GET_FILE_IDS and self.key_no is None:
+            if self.key_settings & FREE_DIRECTORY_LIST:
+                return list(self.file_ids), 0x91, 0x00
+            return [], 0x91, df.STATUS_AUTHENTICATION_ERROR
+        if raw[1] == df.CMD_CREATE_STD_DATA_FILE and self.key_no is None:
+            free = self.key_settings & FREE_CREATE_DELETE
             return [], 0x91, (0x00 if free else df.STATUS_AUTHENTICATION_ERROR)
         return super().transmit(apdu)
 
 
 SDM_SETUP = ["--yes", "mifare", "sdm", "setup", "--aid", "010203", "--file-id", "02"]
 SDM_TEMPLATE = b"https://cryptnox.example/t?picc=" + b"0" * 32 + b"&c=" + b"0" * 16
+AUTHENTICATE_KEY_0 = "9071000002" + "0000" + "00"
+#: File 02, SDM and MAC mode (0x41), read free and the rest key 0, 96 bytes.
+SDM_FILE_02 = bytes.fromhex("024100E0600000")
+CLEAR_THEN_CREATE = [
+    df.CMD_GET_KEY_SETTINGS,
+    df.CMD_CHANGE_KEY_SETTINGS,
+    df.CMD_CREATE_STD_DATA_FILE,
+    df.CMD_WRITE_DATA,
+    df.CMD_CHANGE_FILE_SETTINGS,
+]
 
 
 def test_sdm_setup_leaves_the_file_free_to_read_and_writable_only_with_key_0(monkeypatch):
@@ -323,25 +375,29 @@ def test_sdm_setup_leaves_the_file_free_to_read_and_writable_only_with_key_0(mon
     assert access == READ_FREE_ELSE_KEY_0
 
 
-#: File 02, SDM and MAC mode (0x41), read free and the rest key 0, 96 bytes.
-CREATE_SDM_FILE_02 = "90CD000007" + "02" + "41" + "00E0" + "600000" + "00"
-AUTHENTICATE_KEY_0 = "9071000002" + "0000" + "00"
-
-
-def test_sdm_setup_writes_the_template_under_key_0_into_a_file_only_key_0_can_write(monkeypatch):
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="the file is created outside a session and free create/delete stays set",
+)
+def test_sdm_setup_clears_free_create_delete_then_creates_the_file_in_one_session(monkeypatch):
     card = SdmSetupCard()
     conn = ResponseAdapter(card)
     wire_session(monkeypatch, conn)
     result = run([*SDM_SETUP, "--zero-key"])
     assert result.exit_code == 0, result.output
-    assert CREATE_SDM_FILE_02 in conn.log
-    assert card.sessions[-1].template == SDM_TEMPLATE
-    auths = [i for i, command in enumerate(conn.log) if command.startswith("9071")]
-    assert [conn.log[i] for i in auths] == [AUTHENTICATE_KEY_0] * 2
-    sent = [command[:4] for command in conn.log]
-    assert sent.index(f"90{df.CMD_WRITE_DATA:02X}") > auths[-1]
-    create = conn.log.index(CREATE_SDM_FILE_02)
-    assert sent[create - 1] == f"90{df.CMD_SELECT_APPLICATION:02X}"
+    assert len(card.sessions) == 1
+    setup = card.sessions[0]
+    assert setup.commands == CLEAR_THEN_CREATE
+    assert setup.created == SDM_FILE_02
+    assert setup.template == SDM_TEMPLATE
+    assert "only the application master key can create or delete files" in result.output
+    assert "key 0 is still the all-zero factory key" in result.output
+    assert [command for command in conn.log if command.startswith("9071")] == [AUTHENTICATE_KEY_0]
+    after_authentication = conn.log[conn.log.index(AUTHENTICATE_KEY_0) + 2 :]
+    template_frames = [df.CMD_WRITE_DATA, ev2.CMD_ADDITIONAL_FRAME, ev2.CMD_ADDITIONAL_FRAME]
+    only_session_commands = [*CLEAR_THEN_CREATE[:3], *template_frames, CLEAR_THEN_CREATE[-1]]
+    assert [c[:4] for c in after_authentication] == [f"90{c:02X}" for c in only_session_commands]
 
 
 def test_sdm_setup_with_a_wrong_key_stops_before_the_file_exists(monkeypatch):
@@ -351,3 +407,138 @@ def test_sdm_setup_with_a_wrong_key_stops_before_the_file_exists(monkeypatch):
     assert result.exit_code == df.DesfireError.exit_code, result.output
     assert "AuthenticateEV2First" in result.stdout
     assert not any(c.startswith(f"90{df.CMD_CREATE_STD_DATA_FILE:02X}") for c in conn.log)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="free create/delete is never cleared")
+@pytest.mark.parametrize(
+    ("key_settings", "locked", "max_keys"),
+    [
+        pytest.param(0x0F, 0x0B, 3, id="factory"),
+        pytest.param(0xEF, 0xEB, 3, id="keys-changed-by-themselves"),
+        pytest.param(0x0D, 0x09, 3, id="no-free-directory-list"),
+        pytest.param(0x0F, 0x0B, 5, id="5-keys"),
+    ],
+)
+def test_sdm_setup_clears_only_free_create_delete(monkeypatch, key_settings, locked, max_keys):
+    card = SdmSetupCard(key_settings=key_settings, max_keys=max_keys)
+    wire_session(monkeypatch, ResponseAdapter(card))
+    result = run([*SDM_SETUP, "--zero-key"])
+    assert result.exit_code == 0, result.output
+    assert card.sessions[-1].changed_key_settings == bytes([locked, 0x80]) + bytes(14)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="the file is created without a key")
+@pytest.mark.parametrize("key_settings", [0x0B, 0x03], ids=["changeable", "frozen"])
+def test_sdm_setup_without_free_create_delete_creates_the_file_with_the_key(
+    monkeypatch, key_settings
+):
+    card = SdmSetupCard(key_settings=key_settings)
+    wire_session(monkeypatch, ResponseAdapter(card))
+    result = run([*SDM_SETUP, "--zero-key"])
+    assert result.exit_code == 0, result.output
+    assert len(card.sessions) == 1
+    setup = card.sessions[0]
+    assert setup.commands == [c for c in CLEAR_THEN_CREATE if c != df.CMD_CHANGE_KEY_SETTINGS]
+    assert setup.created == SDM_FILE_02
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="neither the keys nor the key settings are checked"
+)
+@pytest.mark.parametrize(
+    ("card", "message"),
+    [
+        pytest.param(SdmSetupCard(key_settings=0x07), "settings (0x07) cannot change", id="frozen"),
+        pytest.param(SdmSetupCard(max_keys=2), "has 2 key(s); SDM uses keys 1 and 2", id="2-keys"),
+        pytest.param(
+            SdmSetupCard(key_settings=0x0B, max_keys=2),
+            "has 2 key(s); SDM uses keys 1 and 2",
+            id="2-keys-already-cleared",
+        ),
+    ],
+)
+def test_sdm_setup_stops_before_any_change(monkeypatch, card, message):
+    conn = ResponseAdapter(card)
+    wire_session(monkeypatch, conn)
+    result = run(["--json", *SDM_SETUP, "--zero-key"])
+    assert result.exit_code == CryptnoxError.exit_code, result.output
+    assert message in result.stdout
+    changes = (df.CMD_CHANGE_KEY_SETTINGS, df.CMD_CREATE_STD_DATA_FILE)
+    assert card.sessions[-1].commands == [df.CMD_GET_KEY_SETTINGS]
+    assert not any(c.startswith(tuple(f"90{cmd:02X}" for cmd in changes)) for c in conn.log)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="any file number is taken")
+@pytest.mark.parametrize("file_id", ["20", "100", "-1"])
+def test_sdm_setup_refuses_a_file_number_out_of_range_before_any_card_contact(monkeypatch, file_id):
+    conn = ResponseAdapter(SdmSetupCard())
+    wire_session(monkeypatch, conn)
+    args = ["--yes", "mifare", "sdm", "setup", "--aid", "010203", "--file-id", file_id]
+    result = run([*args, "--zero-key"])
+    assert result.exit_code == 2, result.output
+    assert "file number is 00 to 1F" in result.output
+    assert conn.log == []
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="the file list is not read")
+def test_sdm_setup_refuses_a_taken_file_number_before_authenticating(monkeypatch):
+    card = SdmSetupCard(file_ids=bytes([0x01, 0x02]))
+    conn = ResponseAdapter(card)
+    wire_session(monkeypatch, conn)
+    result = run(["--json", *SDM_SETUP, "--zero-key"])
+    assert result.exit_code == CryptnoxError.exit_code, result.output
+    assert "File 02 already exists" in result.stdout
+    assert card.sessions == []
+    assert not any(command.startswith("9071") for command in conn.log)
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="a failed step does not say what it left"
+)
+@pytest.mark.parametrize(
+    ("refused", "left"),
+    [
+        pytest.param(
+            df.CMD_CREATE_STD_DATA_FILE, "is now cleared and no file was made", id="create"
+        ),
+        pytest.param(df.CMD_CHANGE_FILE_SETTINGS, "is only partly set up", id="settings"),
+    ],
+)
+def test_sdm_setup_says_what_a_failed_step_left_behind(monkeypatch, refused, left):
+    duplicate_error = 0xDE
+    card = SdmSetupCard(refuse={refused: duplicate_error})
+    wire_session(monkeypatch, ResponseAdapter(card))
+    result = run([*SDM_SETUP, "--zero-key"])
+    assert result.exit_code == df.DesfireError.exit_code, result.output
+    assert left in result.output
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="the template goes through console markup"
+)
+def test_sdm_setup_prints_the_url_as_given(monkeypatch):
+    wire_session(monkeypatch, ResponseAdapter(SdmSetupCard()))
+    result = run([*SDM_SETUP, "--url", "https://x.example/[b]t", "--zero-key"])
+    assert result.exit_code == 0, result.output
+    assert "template: https://x.example/[b]t?picc=" in result.output
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="the file list is not read")
+def test_sdm_setup_stops_when_the_file_list_cannot_be_read(monkeypatch):
+    illegal_command = 0x1C
+    conn = ResponseAdapter(SdmSetupCard(), answers={"906F000000": (b"", 0x91, illegal_command)})
+    wire_session(monkeypatch, conn)
+    result = run(["--json", *SDM_SETUP, "--zero-key"])
+    assert result.exit_code == df.DesfireError.exit_code, result.output
+    assert "GetFileIDs" in result.stdout
+    assert not any(command.startswith("9071") for command in conn.log)
+
+
+def test_sdm_setup_warns_about_nothing_when_a_failed_step_changed_nothing(monkeypatch):
+    duplicate_error = 0xDE
+    card = SdmSetupCard(key_settings=0x0B, refuse={df.CMD_CREATE_STD_DATA_FILE: duplicate_error})
+    wire_session(monkeypatch, ResponseAdapter(card))
+    result = run([*SDM_SETUP, "--zero-key"])
+    assert result.exit_code == df.DesfireError.exit_code, result.output
+    assert "is now cleared" not in result.output
+    assert "partly set up" not in result.output
