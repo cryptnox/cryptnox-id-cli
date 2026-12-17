@@ -222,6 +222,7 @@ EV3_VERSION = "04010133001A0504010103001A050411223344556601020304052021"
 SELECT_APP = "905A00000301020300"
 SDM_READ = "90BD0000070200000000000000"
 SDM_URL = "https://x.example/t?picc=" + "00" * 16 + "&c=" + "11" * 8
+SDM_READ_ARGS = ["mifare", "sdm", "read", "--aid", "010203", "--file-id", "02"]
 
 
 def _sdm_tag(monkeypatch, text: str) -> None:
@@ -235,7 +236,7 @@ def _sdm_tag(monkeypatch, text: str) -> None:
 
 def test_sdm_read_reports_the_url_and_the_mac_verdict(monkeypatch):
     _sdm_tag(monkeypatch, SDM_URL)
-    as_json, human = run_both_modes(["mifare", "sdm", "read", "--aid", "010203", "--file-id", "02"])
+    as_json, human = run_both_modes(SDM_READ_ARGS)
     assert as_json.exit_code == 0, as_json.output
     payload = json.loads(as_json.stdout)
     assert payload["url"] == SDM_URL
@@ -246,9 +247,18 @@ def test_sdm_read_reports_the_url_and_the_mac_verdict(monkeypatch):
 @pytest.mark.parametrize("tail", ["&n=a[/x]b", "&n=[b]S[/b]"])
 def test_sdm_read_prints_the_ndef_text_as_written(monkeypatch, tail):
     _sdm_tag(monkeypatch, SDM_URL + tail)
-    result = run(["mifare", "sdm", "read", "--aid", "010203", "--file-id", "02"])
+    result = run(SDM_READ_ARGS)
     assert result.exit_code == 0, result.output
     assert f"NDEF: {SDM_URL}{tail}" in result.stdout
+
+
+def test_sdm_read_leaves_the_unused_end_of_the_file_out(monkeypatch):
+    # sdm setup makes the file at least 96 bytes.
+    _sdm_tag(monkeypatch, SDM_URL.ljust(96, "\x00"))
+    as_json, human = run_both_modes(SDM_READ_ARGS)
+    assert as_json.exit_code == 0, as_json.output
+    assert json.loads(as_json.stdout)["url"] == SDM_URL
+    assert f"NDEF: {SDM_URL}\n" in human.stdout
 
 
 READ_FREE_ELSE_KEY_0 = bytes.fromhex("00E0")

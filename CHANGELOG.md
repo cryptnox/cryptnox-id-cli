@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In an application that hides its file settings, the same commands work with `--key-no 0`
   and stop with a clear message with any other key, instead of printing a FULL file's
   ciphertext as its records or failing.
+- `mifare sdm read` reports the URL without the unused end of the file, instead of ending
+  the JSON `url` and the printed line with NUL characters.
 
 ## [1.3.0] - 2026-11-26
 
