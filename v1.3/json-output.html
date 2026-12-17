@@ -282,7 +282,10 @@ just theirs. The section shapes:</p>
 <code class="docutils literal notranslate"><span class="pre">refused_on_interface</span></code> is <code class="docutils literal notranslate"><span class="pre">true</span></code> when the card answered the PIN or PUK probe
 with 6982, which a contactless reader gets because every built-in profile but
 <code class="docutils literal notranslate"><span class="pre">ms-logon-nfc</span></code> makes both contact-only; <code class="docutils literal notranslate"><span class="pre">configured</span></code>, <code class="docutils literal notranslate"><span class="pre">blocked</span></code> and
-<code class="docutils literal notranslate"><span class="pre">retries_remaining</span></code> are then <code class="docutils literal notranslate"><span class="pre">null</span></code>: unknown, not false.</p>
+<code class="docutils literal notranslate"><span class="pre">retries_remaining</span></code> are then <code class="docutils literal notranslate"><span class="pre">null</span></code>: unknown, not false. A refused probe
+does not lower the personalization state: with the mandatory objects present
+the card reports <code class="docutils literal notranslate"><span class="pre">PivPersonalized</span></code>, read from the objects alone, since the
+interface hides whether the PIN holds a value.</p>
 <p><code class="docutils literal notranslate"><span class="pre">state</span></code> names what the card answered, and <code class="docutils literal notranslate"><span class="pre">interface</span></code> is <code class="docutils literal notranslate"><span class="pre">contact</span></code>,
 <code class="docutils literal notranslate"><span class="pre">contactless</span></code> or <code class="docutils literal notranslate"><span class="pre">unknown</span></code>. <code class="docutils literal notranslate"><span class="pre">contact</span></code> comes only from the applet’s own
 status report, so <code class="docutils literal notranslate"><span class="pre">interface</span></code> is <code class="docutils literal notranslate"><span class="pre">unknown</span></code> whenever the command did not read
@@ -337,13 +340,20 @@ re-present the card, and check the reader passes native DESFire APDUs.</p>
 </div>
 <p><strong>genuine</strong> — one of:</p>
 <div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">"state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"GenuinenessPersonalized"</span><span class="p">,</span><span class="w"> </span><span class="nt">"leaf_subject"</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">,</span>
-<span class="w"> </span><span class="nt">"info"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&lt;hex&gt;"</span><span class="p">,</span><span class="w"> </span><span class="nt">"note"</span><span class="p">:</span><span class="w"> </span><span class="s2">"state only; run `genuine verify` to prove ..."</span><span class="p">}</span>
+<span class="w"> </span><span class="nt">"info"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&lt;hex&gt;"</span><span class="p">,</span><span class="w"> </span><span class="nt">"note"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Genuineness reported from the card only; run `genuine verify` to prove ..."</span><span class="p">}</span>
 </pre></div>
 </div>
 <div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">"state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"GenuinenessNotPresent"</span><span class="p">,</span>
-<span class="w"> </span><span class="nt">"note"</span><span class="p">:</span><span class="w"> </span><span class="s2">"genuineness applet not found (contact-only; absent over contactless)."</span><span class="p">}</span>
+<span class="w"> </span><span class="nt">"note"</span><span class="p">:</span><span class="w"> </span><span class="s2">"No genuineness applet answered. It is contact-only: over a contactless interface it never does."</span><span class="p">}</span>
 </pre></div>
 </div>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">"state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"GenuinenessNeedsContactReader"</span><span class="p">,</span>
+<span class="w"> </span><span class="nt">"note"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Genuineness applet is contact-only; it does not answer over a contactless interface. Use a contact reader to check it."</span><span class="p">}</span>
+</pre></div>
+</div>
+<p>The <code class="docutils literal notranslate"><span class="pre">genuine</span></code> section is the same reading as <code class="docutils literal notranslate"><span class="pre">card.state.genuine</span></code> in
+<code class="docutils literal notranslate"><span class="pre">report</span> <span class="pre">full</span></code>: on a contactless reader (DESFire answers, the applet does
+not) both say <code class="docutils literal notranslate"><span class="pre">GenuinenessNeedsContactReader</span></code>.</p>
 <p>A section may also report <code class="docutils literal notranslate"><span class="pre">{&quot;state&quot;:</span> <span class="pre">&quot;Unknown&quot;,</span> <span class="pre">&quot;error&quot;:</span> <span class="pre">&quot;&lt;message&gt;&quot;}</span></code> when a
 probe fails. Nothing in any report contains a PIN, key, or private material —
 <code class="docutils literal notranslate"><span class="pre">safe_to_share</span></code> is always <code class="docutils literal notranslate"><span class="pre">true</span></code>.</p>

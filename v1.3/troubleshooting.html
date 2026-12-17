@@ -273,10 +273,11 @@ FIDO clients.</p>
 <section id="genuineness">
 <h2>Genuineness<a class="headerlink" href="#genuineness" title="Link to this heading"></a></h2>
 <p><strong>``genuine`` reports “applet not found” on a contactless reader.</strong>
-The genuineness applet is <strong>contact-only</strong> — it does not answer over the
+The genuineness applet is <strong>contact-only</strong>: it does not answer over the
 contactless interface (SELECT returns <code class="docutils literal notranslate"><span class="pre">6A82</span></code>). Use a contact reader (e.g. ACS
-ACR39U). <code class="docutils literal notranslate"><span class="pre">info</span></code> shows <code class="docutils literal notranslate"><span class="pre">GenuinenessNeedsContactReader</span></code> when DESFire is
-reachable, i.e. you are on a contactless interface.</p>
+ACR39U). <code class="docutils literal notranslate"><span class="pre">info</span></code>, <code class="docutils literal notranslate"><span class="pre">report</span> <span class="pre">genuine</span></code> and the card section of <code class="docutils literal notranslate"><span class="pre">report</span> <span class="pre">full</span></code>
+show <code class="docutils literal notranslate"><span class="pre">GenuinenessNeedsContactReader</span></code> when DESFire is reachable, i.e. you are
+on a contactless interface.</p>
 <p><strong>``genuine verify``: proof of possession ``valid`` but chain ``not verified``
 (``NOT proven``).</strong>
 No Cryptnox genuineness root is pinned, so the chain cannot be anchored — the
