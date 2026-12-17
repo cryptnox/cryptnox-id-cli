@@ -141,10 +141,11 @@ Genuineness
 -------------
 
 **``genuine`` reports "applet not found" on a contactless reader.**
-The genuineness applet is **contact-only** — it does not answer over the
+The genuineness applet is **contact-only**: it does not answer over the
 contactless interface (SELECT returns ``6A82``). Use a contact reader (e.g. ACS
-ACR39U). ``info`` shows ``GenuinenessNeedsContactReader`` when DESFire is
-reachable, i.e. you are on a contactless interface.
+ACR39U). ``info``, ``report genuine`` and the card section of ``report full``
+show ``GenuinenessNeedsContactReader`` when DESFire is reachable, i.e. you are
+on a contactless interface.
 
 **``genuine verify``: proof of possession ``valid`` but chain ``not verified``
 (``NOT proven``).**

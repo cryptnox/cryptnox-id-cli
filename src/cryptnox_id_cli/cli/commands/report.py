@@ -25,6 +25,7 @@ from cryptnox_id_cli.applets.mifare.desfire import DesfireNotSelectedError, Desf
 from cryptnox_id_cli.cli.commands.info import _read_cplc
 from cryptnox_id_cli.cli.context import AppContext
 from cryptnox_id_cli.state import StateDetector
+from cryptnox_id_cli.state.model import CardState, GenuinenessState
 from cryptnox_id_cli.transport.elevation import FIDO_WINDOWS_MESSAGE
 from cryptnox_id_cli.transport.errors import (
     AppletNotFoundError,
@@ -47,10 +48,14 @@ def _envelope(kind: str) -> dict[str, object]:
     }
 
 
-def _card_section(app: AppContext) -> dict[str, object]:
+def _detect_card(app: AppContext) -> tuple[CardState, dict[str, str] | None]:
     with app.open_session() as session:
-        state = StateDetector(session).detect()
-        cplc = _read_cplc(session)
+        return StateDetector(session).detect(), _read_cplc(session)
+
+
+def _card_section(
+    app: AppContext, state: CardState, cplc: dict[str, str] | None
+) -> dict[str, object]:
     return {"reader": app.resolved_reader, "state": state.to_dict(), "cplc": cplc}
 
 
@@ -94,32 +99,22 @@ def _mifare_section(app: AppContext) -> dict[str, object]:
         return {"state": "Unknown", "error": str(exc)}
 
 
-def _genuine_section(app: AppContext) -> dict[str, object]:
-    from cryptnox_id_cli.applets.genuine.genuine import GenuinenessApplet
-
-    try:
-        with app.open_session() as session:
-            gen = GenuinenessApplet(session)
-            if not gen.try_select():
-                return {
-                    "state": "GenuinenessNotPresent",
-                    "note": "genuineness applet not found (contact-only; absent over contactless).",
-                }
-            info = gen.get_info()
-            leaf_der = gen.get_cert()
-        subject = None
-        if leaf_der:
-            from cryptography import x509
-
-            subject = x509.load_der_x509_certificate(leaf_der).subject.rfc4514_string()
-        return {
-            "state": "GenuinenessPersonalized" if leaf_der else "GenuinenessPresent",
-            "leaf_subject": subject,
-            "info": info.hex if info else None,
-            "note": "state only; run `genuine verify` to prove the device key + chain.",
-        }
-    except CryptnoxError as exc:
-        return {"state": "Unknown", "error": str(exc)}
+def _genuine_section(app: AppContext, state: CardState | None = None) -> dict[str, object]:
+    """The detector's genuineness reading, so this section and the card section agree."""
+    if state is None:
+        try:
+            with app.open_session() as session:
+                state = StateDetector(session, probe_piv=False).detect()
+        except CryptnoxError as exc:
+            return {"state": "Unknown", "error": str(exc)}
+    if state.genuine is GenuinenessState.UNKNOWN:
+        return {"state": state.genuine.label, "error": state.genuine_note}
+    section: dict[str, object] = {"state": state.genuine.label}
+    if state.genuine in (GenuinenessState.PRESENT, GenuinenessState.PERSONALIZED):
+        section["leaf_subject"] = state.genuine_leaf_subject
+        section["info"] = state.genuine_info
+    section["note"] = state.genuine_note
+    return section
 
 
 def _fido_section(app: AppContext) -> dict[str, object]:
@@ -163,7 +158,8 @@ def _out_option(fn):
 def card(app: AppContext, out_: str | None) -> None:
     """Full card detection report (all three functions)."""
     payload = _envelope("card")
-    payload.update(_card_section(app))
+    state, cplc = _detect_card(app)
+    payload.update(_card_section(app, state, cplc))
     _emit(app, payload, out_)
 
 
@@ -201,7 +197,7 @@ def fido(app: AppContext, out_: str | None) -> None:
 @_out_option
 @click.pass_obj
 def genuine(app: AppContext, out_: str | None) -> None:
-    """Genuineness / attestation applet report (state only)."""
+    """Genuineness applet report (state only)."""
     payload = _envelope("genuine")
     payload["genuine"] = _genuine_section(app)
     _emit(app, payload, out_)
@@ -215,8 +211,9 @@ def full(app: AppContext, out_: str | None) -> None:
     payload = _envelope("full")
     # DESFire first: it answers only while no JavaCard applet is selected.
     payload["mifare"] = _mifare_section(app)
-    payload["card"] = _card_section(app)
+    state, cplc = _detect_card(app)
+    payload["card"] = _card_section(app, state, cplc)
     payload["piv"] = _piv_section(app)
     payload["fido"] = _fido_section(app)
-    payload["genuine"] = _genuine_section(app)
+    payload["genuine"] = _genuine_section(app, state)
     _emit(app, payload, out_)

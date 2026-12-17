@@ -124,6 +124,35 @@ def test_genuine_section_states(wire, exchanges, state, detail):
     assert set(section) == {"state"} | detail
 
 
+def test_genuine_section_agrees_with_the_card_section_over_contactless(wire, monkeypatch):
+    """DESFire answers, the genuineness applet does not: a contactless reader, not an absence."""
+    without_genuine = (SELECT_GENUINE, GENUINE_INFO, GENUINE_LEAF)
+    exchanges = {k: v for k, v in _full_card().items() if k not in without_genuine}
+    wire(exchanges)
+    payload, _ = _report(["full"])
+    assert payload["card"]["state"]["genuine"]["state"] == "GenuinenessNeedsContactReader"
+    assert payload["genuine"]["state"] == "GenuinenessNeedsContactReader"
+    assert "contact reader" in payload["genuine"]["note"]
+
+    from cryptnox_id_cli.state import detector as detector_mod
+
+    probed = []
+    monkeypatch.setattr(
+        detector_mod.StateDetector, "_detect_piv", lambda self, st: probed.append(st)
+    )
+    alone, _ = _report(["genuine"])
+    assert alone["genuine"] == payload["genuine"]
+    assert probed == []  # `report genuine` reads the interface and the applet, not the PIV function
+
+
+def test_genuine_section_names_fido2_attestation_on_a_fido2_card(wire):
+    exchanges = {SELECT_FIDO: "322E30|9000", CTAP_GETINFO: f"{GETINFO_V2}|9000"}
+    wire(exchanges)
+    payload, _ = _report(["genuine"])
+    assert payload["genuine"]["state"] == "GenuinenessNotPresent"
+    assert "FIDO2 attestation" in payload["genuine"]["note"]
+
+
 @pytest.mark.parametrize(
     ("exchanges", "deny", "state"),
     [

@@ -71,7 +71,8 @@ _Avoid_: provisioning, enrollment
 A ladder, never a boolean: pre-personalized, partially personalized, personalized.
 Output state labels follow the ladder. Finalized (SECURED) is reported beside the
 ladder, not as a rung: finalize locks the structure only, so a secured applet can
-sit at any rung.
+sit at any rung. Where the interface refuses the PIN probe, the rung is read from
+the data objects alone and the PIN's own state is reported as not readable.
 _Avoid_: initialized, blank, done
 
 **Inventory**:
