@@ -252,7 +252,6 @@ def test_sdm_read_prints_the_ndef_text_as_written(monkeypatch, tail):
     assert f"NDEF: {SDM_URL}{tail}" in result.stdout
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="the NUL padding stays in the URL")
 def test_sdm_read_leaves_the_unused_end_of_the_file_out(monkeypatch):
     # sdm setup makes the file at least 96 bytes.
     _sdm_tag(monkeypatch, SDM_URL.ljust(96, "\x00"))

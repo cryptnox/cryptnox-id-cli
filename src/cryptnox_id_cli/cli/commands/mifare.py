@@ -1310,7 +1310,8 @@ def sdm_read(app: AppContext, aid: str, file_id: str) -> None:
         dtx = DesfireTransport(session)
         _require_sdm(dtx)
         dtx.select_application(aid_bytes)
-        text = dtx.read_data_plain(file_no, 0, 0).decode("ascii", "replace")
+        # The unused end of the file reads back as NULs.
+        text = dtx.read_data_plain(file_no, 0, 0).rstrip(b"\x00").decode("ascii", "replace")
     m_picc = re.search(r"picc=([0-9A-Fa-f]{32})", text)
     m_cmac = re.search(r"&c=([0-9A-Fa-f]{16})", text)
     if not (m_picc and m_cmac):
