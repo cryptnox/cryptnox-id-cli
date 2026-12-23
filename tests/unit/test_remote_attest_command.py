@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from _cardfakes import wire_session
+from _cardfakes import HOSTILE, HOSTILE_SHOWN, terminal_text, wire_session
 from click.testing import CliRunner
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -632,3 +632,27 @@ def test_a_write_that_fails_after_the_operation_keeps_the_certificate(
     assert "could not be written" in result.output
     assert "-----BEGIN CERTIFICATE-----" in result.output  # printed instead
     assert "certificate_written_to_out: MISMATCH" in result.output
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="control characters reach the terminal"
+)
+def test_certificate_names_are_shown_escaped(wired, pki):
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = _name(HOSTILE, UID)
+    pem = _cert(name, name, key, key).public_bytes(serialization.Encoding.PEM).decode()
+    wired["arm"]([ok_result(pki, attestation_cert_pem=pem)])
+    text = terminal_text(run(["remote", "attest"]).output)
+    assert text.count(HOSTILE_SHOWN) >= 2, text
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="text around the certificate is printed"
+)
+def test_only_the_certificate_is_printed_from_the_answer(finalized, pki):
+    finalized["after"].update(_piv_exchanges(None))
+    pem = f"FORGED-BEFORE\n{pki['leaf_pem']}FORGED-AFTER\n"
+    finalized["arm"]([{**_not_stored(pki), "attestation_cert_pem": pem}])
+    result = run(["--yes", "remote", "attest"])
+    assert "-----BEGIN CERTIFICATE-----" in result.output
+    assert "FORGED" not in result.output

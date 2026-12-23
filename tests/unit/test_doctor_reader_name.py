@@ -17,6 +17,8 @@ own. These drive the real command instead, patching PC/SC at the boundary.
 
 import json
 
+import pytest
+from _cardfakes import HOSTILE, HOSTILE_SHOWN, run, terminal_text
 from click.testing import CliRunner
 
 from cryptnox_id_cli.cli.commands import doctor as doctor_cmd
@@ -75,3 +77,11 @@ def test_session_carries_the_resolved_reader_name(monkeypatch, mock_connection):
     monkeypatch.setattr(doctor_cmd.AppContext, "make_session", spy)
     CliRunner().invoke(root, ["--json", "doctor"])
     assert captured.get("reader_name") == PICC_READER
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="control characters reach the terminal"
+)
+def test_the_reader_name_is_shown_escaped(monkeypatch, mock_connection):
+    _wire(monkeypatch, mock_connection, HOSTILE)
+    assert HOSTILE_SHOWN in terminal_text(run(["doctor"]).output)

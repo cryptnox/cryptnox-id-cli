@@ -10,7 +10,7 @@ import hmac
 
 import cbor2
 import pytest
-from _cardfakes import QueueConn
+from _cardfakes import HOSTILE, QueueConn
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from cryptnox_id_cli.applets.fido import constants as c
@@ -201,3 +201,31 @@ def test_get_info_description_without_aaguid_keeps_only_algorithm_maps():
     out = describe_get_info(info)
     assert out["aaguid"] is None and out["cryptnox_aaguid"] is None
     assert out["algorithms"] == [{"alg": -7, "type": "public-key"}]
+
+
+#: A bignum tag around a text string: cbor2 raises its own decode error on it.
+UNDECODABLE = b"\xc2" + cbor2.dumps(HOSTILE)
+
+
+def _auth_data(cose_key: bytes) -> bytes:
+    """authData with flags UP and AT, a zero counter and AAGUID, credential id "cred"."""
+    return bytes(32) + b"\x41" + bytes(4) + bytes(16) + (4).to_bytes(2, "big") + b"cred" + cose_key
+
+
+@pytest.mark.parametrize(
+    ("call", "reply"),
+    [
+        (lambda cl: cl.get_info(), (b"\x00" + UNDECODABLE, 0x90, 0x00)),
+        (
+            lambda cl: cl.make_credential(client_data_hash=CDH, rp_id="x", user_id=b"u"),
+            ctap(payload={c.MCR_AUTH_DATA: _auth_data(UNDECODABLE)}),
+        ),
+    ],
+    ids=["getInfo", "makeCredential-key"],
+)
+@pytest.mark.xfail(strict=True, raises=ValueError, reason="cbor2's own error leaves the client")
+def test_a_reply_that_does_not_decode_is_invalid_cbor(call, reply):
+    cl, _ = client(reply)
+    with pytest.raises(CtapStatusError) as exc:
+        call(cl)
+    assert exc.value.status == 0x12

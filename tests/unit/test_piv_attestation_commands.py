@@ -9,7 +9,14 @@ import datetime
 import json
 
 import pytest
-from _cardfakes import run, run_both_modes, wire_session
+from _cardfakes import (
+    HOSTILE,
+    HOSTILE_SHOWN,
+    run,
+    run_both_modes,
+    terminal_text,
+    wire_session,
+)
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -207,3 +214,14 @@ def test_export_attestation_names_a_path_with_brackets_as_written(pki, card, tmp
     result = run(["piv", "export-attestation", "--out", str(out)])
     assert result.exit_code == 0, result.output
     assert f"Wrote PEM attestation to {out}" in " ".join(result.output.split())
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="control characters reach the terminal"
+)
+def test_verify_attestation_shows_the_certificate_names_escaped(card):
+    key = ec.generate_private_key(ec.SECP256R1())
+    card(_der(_cert(HOSTILE, key, HOSTILE, key, ca=False)))
+    text = terminal_text(run(["piv", "verify-attestation"]).output)
+    assert f"subject: CN={HOSTILE_SHOWN}" in text
+    assert text.count(f"CN={HOSTILE_SHOWN}") >= 3, text

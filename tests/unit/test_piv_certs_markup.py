@@ -13,7 +13,7 @@ import datetime
 import json
 
 import pytest
-from _cardfakes import run, run_both_modes, wire_session
+from _cardfakes import HOSTILE, HOSTILE_SHOWN, run, run_both_modes, terminal_text, wire_session
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -80,3 +80,16 @@ def test_inspect_prints_subject_and_issuer_as_written(card, slot, subject, issue
     assert result.exit_code == 0, result.output
     assert f"subject: {subject}" in result.output
     assert f"issuer: {issuer}" in result.output
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="control characters reach the terminal"
+)
+def test_control_characters_in_names_are_shown_escaped(monkeypatch, mock_connection):
+    der = _cert(f"CN={HOSTILE}", f"CN={HOSTILE}")
+    exchanges = {SELECT_PIV: APT + "|9000", _get_data("5FC105"): _object(der)}
+    wire_session(monkeypatch, mock_connection("3B00", exchanges, []))
+    assert f"CN={HOSTILE_SHOWN}" in terminal_text(run(["piv", "certs", "list"]).output)
+    text = terminal_text(run(["piv", "certs", "inspect", "--slot", "9A"]).output)
+    assert f"subject: CN={HOSTILE_SHOWN}" in text
+    assert f"issuer: CN={HOSTILE_SHOWN}" in text

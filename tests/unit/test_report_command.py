@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from _cardfakes import run_both_modes, self_signed_der, wire_session
+from _cardfakes import HOSTILE, run, run_both_modes, self_signed_der, terminal_text, wire_session
 
 READER = "ACS ACR39U ICC Reader 0"
 ATR = "3BD518FF8191FE1FC38073C821100A"
@@ -213,3 +213,11 @@ def test_out_names_a_path_with_brackets_as_written(wire, tmp_path):
 
     assert out.exists()
     assert f"Report written to {out}" in " ".join(human.split())
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="the code becomes an emoji")
+def test_report_prints_emoji_codes_as_written(wire):
+    wire(_full_card(leaf_cn=HOSTILE))
+    result = run(["report", "full"])
+    assert result.exit_code == 0, result.output
+    assert ":thumbs_up:" in terminal_text(result.output)

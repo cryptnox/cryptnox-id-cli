@@ -16,7 +16,7 @@ import json
 
 import _cardfakes
 import pytest
-from _cardfakes import PIV_GET_CCC, PIV_GET_CHUID
+from _cardfakes import HOSTILE, HOSTILE_SHOWN, PIV_GET_CCC, PIV_GET_CHUID, terminal_text
 
 from cryptnox_id_cli.applets.piv import verifier
 from cryptnox_id_cli.applets.piv.piv import PivApplet
@@ -272,3 +272,42 @@ def test_quickstart_names_the_puk_alone_when_only_the_puk_is_refused(monkeypatch
     assert res.exit_code != 0
     assert "refuses PUK commands over this interface" in res.output
     assert "refuses PIN and PUK" not in res.output
+
+
+VERIFY_1234 = "002000800831323334FFFFFFFF"
+
+
+@pytest.fixture
+def hostile_reader(monkeypatch, mock_connection):
+    """A contactless reader with a hostile name, over which the card refuses the PIN."""
+
+    def _wire(verify_sw: str) -> None:
+        exchanges = {
+            SELECT_PIV: f"{APT}|9000",
+            PROBE_PIN: "|6982",
+            PROBE_PUK: "|6982",
+            VERIFY_1234: f"|{verify_sw}",
+        }
+        conn = mock_connection(PICC_ATR, exchanges, [])
+        _cardfakes.wire_session(monkeypatch, conn, reader_name=HOSTILE)
+
+    return _wire
+
+
+@pytest.mark.parametrize(
+    ("args", "verify_sw"),
+    [
+        (["piv", "pin", "status"], "6982"),
+        (["piv", "pin", "verify", "--pin", "1234"], "6982"),
+        (["piv", "pin", "verify", "--pin", "1234"], "6983"),
+        (["piv", "status"], "6982"),
+        (["piv", "validate"], "6982"),
+    ],
+    ids=["pin-status", "pin-verify-refused", "pin-verify-no-tries", "status", "validate"],
+)
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="control characters reach the terminal"
+)
+def test_hints_show_the_reader_name_escaped(hostile_reader, args, verify_sw):
+    hostile_reader(verify_sw)
+    assert f"Reader '{HOSTILE_SHOWN}'" in terminal_text(_cardfakes.run(args).output)

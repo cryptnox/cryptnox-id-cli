@@ -15,7 +15,7 @@ import datetime
 import json
 
 import pytest
-from _cardfakes import run, run_both_modes, wire_session
+from _cardfakes import HOSTILE, HOSTILE_SHOWN, run, run_both_modes, terminal_text, wire_session
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -518,3 +518,31 @@ def test_verify_prints_a_reason_naming_a_bracketed_issuer_as_written(monkeypatch
     _card(monkeypatch, markup_pki)
     _, text = _both(["genuine", "verify", "--nonce", _NONCE.hex()])
     assert "- not anchored: no pinned root issues 'CN=SUB a[/x]b'" in text
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="control characters reach the terminal"
+)
+def test_info_shows_the_leaf_and_issuer_escaped(monkeypatch):
+    _card(monkeypatch, _chain("TEST ROOT CA", HOSTILE, HOSTILE))
+    human = run(["genuine", "info"])
+    assert human.exit_code == 0, human.output
+    assert terminal_text(human.output).count(f"CN={HOSTILE_SHOWN}") == 2
+
+
+@pytest.mark.parametrize("anchored", [True, False], ids=["anchored", "not-anchored"])
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="control characters reach the terminal"
+)
+def test_verify_shows_the_leaf_chain_and_reasons_escaped(monkeypatch, tmp_path, anchored):
+    pki = _chain("TEST ROOT CA", HOSTILE, HOSTILE)
+    _card(monkeypatch, pki)
+    anchors = ["--anchors", _anchor_dir(tmp_path, pki)] if anchored else []
+    human = run(["genuine", "verify", "--nonce", _NONCE.hex(), *anchors])
+    assert human.exit_code == 0, human.output
+    text = terminal_text(human.output)
+    assert f"device leaf: CN={HOSTILE_SHOWN}" in text
+    if anchored:
+        assert f"CN={HOSTILE_SHOWN} -> CN={HOSTILE_SHOWN} -> CN=TEST ROOT CA" in text
+    else:
+        assert f"no pinned root issues 'CN={HOSTILE_SHOWN}'" in text

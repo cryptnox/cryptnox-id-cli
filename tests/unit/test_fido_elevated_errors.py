@@ -14,7 +14,7 @@ import json
 import os
 
 import pytest
-from _cardfakes import QueueConn, fake_tty, run, wire_session
+from _cardfakes import HOSTILE, HOSTILE_SHOWN, QueueConn, fake_tty, run, wire_session
 from test_fido_pinproto import FakeFidoCard
 
 from cryptnox_id_cli.cli.commands import fido as fido_cmd
@@ -146,3 +146,13 @@ def test_an_elevated_terminal_gets_a_note_and_runs_directly(monkeypatch):
     assert calls == []
     assert "This terminal is elevated." in result.stdout
     assert "FIDO2 applet selected." in result.stdout
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="control characters reach the terminal"
+)
+def test_the_child_error_shows_outside_text_escaped(monkeypatch):
+    _windows(monkeypatch, code=1, write=json.dumps({"error": "x", "message": HOSTILE}))
+    result = run(["--yes", "fido", "ping"])
+    shown = HOSTILE_SHOWN.replace("\\n", "\n")
+    assert f"error: {shown} (ran as Administrator)" in result.output
