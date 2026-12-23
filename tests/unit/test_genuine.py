@@ -15,7 +15,7 @@ import datetime
 import json
 
 import pytest
-from _cardfakes import run, run_both_modes, wire_session
+from _cardfakes import needs_posix_user, run, run_both_modes, wire_session
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -29,6 +29,7 @@ from cryptnox_id_cli.applets.genuine.verify import (
     verify_genuineness,
 )
 from cryptnox_id_cli.cli.commands.genuine import _load_dir_anchors
+from cryptnox_id_cli.cli.context import AppContext
 from cryptnox_id_cli.state.detector import StateDetector
 from cryptnox_id_cli.state.model import CardState, DesfireState, GenuinenessState
 from cryptnox_id_cli.transport.errors import AppletNotFoundError
@@ -518,3 +519,18 @@ def test_verify_prints_a_reason_naming_a_bracketed_issuer_as_written(monkeypatch
     _card(monkeypatch, markup_pki)
     _, text = _both(["genuine", "verify", "--nonce", _NONCE.hex()])
     assert "- not anchored: no pinned root issues 'CN=SUB a[/x]b'" in text
+
+
+@needs_posix_user
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="an anchor that cannot be read is not reported"
+)
+def test_verify_stops_on_an_anchor_file_it_cannot_read(pki, tmp_path, monkeypatch):
+    monkeypatch.setattr(AppContext, "open_session", lambda self: pytest.fail("reached the card"))
+    folder = tmp_path / "anchors"
+    folder.mkdir()
+    _anchor_dir(folder, pki)
+    (folder / "root.pem").chmod(0o000)
+    result = run(["genuine", "verify", "--nonce", _NONCE.hex(), "--anchors", str(folder)])
+    assert result.exit_code == 1, result.output
+    assert "could not read the trust anchor " in result.output

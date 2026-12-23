@@ -17,12 +17,15 @@ from __future__ import annotations
 import datetime
 import os
 
+import pytest
+from _cardfakes import needs_posix_user
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 from cryptnox_id_cli import trust
+from cryptnox_id_cli.transport.errors import CryptnoxError
 
 _NB = datetime.datetime(2020, 1, 1)
 _NA = datetime.datetime(2045, 1, 1)
@@ -138,3 +141,66 @@ def test_bundled_set_is_the_cryptnox_pki(monkeypatch):
     for cert in [root, *certs]:
         cn = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
         assert "(DEV)" not in cn, f"dev PKI certificate bundled as an anchor: {cn}"
+
+
+def _anchors(tmp_path):
+    folder = tmp_path / "anchors"
+    folder.mkdir()
+    _write(folder, "root.pem", _ca("Probe Root")[2])
+    return folder
+
+
+@needs_posix_user
+@pytest.mark.parametrize(
+    ("file_mode", "dir_mode", "parent_mode", "message"),
+    [
+        pytest.param(0o000, 0o755, 0o755, "the trust anchor ", id="unreadable-file"),
+        pytest.param(0o644, 0o000, 0o755, "the trust anchors in", id="unreadable-dir"),
+        pytest.param(0o644, 0o444, 0o755, "the trust anchor ", id="unsearchable-dir"),
+        pytest.param(0o644, 0o755, 0o600, "the trust anchors in", id="unsearchable-parent"),
+    ],
+)
+@pytest.mark.xfail(
+    strict=True,
+    raises=(OSError, ValueError, pytest.fail.Exception),
+    reason="an anchor that cannot be read is not reported",
+)
+def test_a_trust_store_that_cannot_be_read_is_an_error(
+    monkeypatch, tmp_path, file_mode, dir_mode, parent_mode, message
+):
+    folder = _anchors(tmp_path)
+    (folder / "root.pem").chmod(file_mode)
+    folder.chmod(dir_mode)
+    tmp_path.chmod(parent_mode)
+    monkeypatch.setenv(trust.TRUST_DIR_ENV, str(folder))
+    try:
+        with pytest.raises(CryptnoxError, match=f"could not read {message}") as raised:
+            trust.load_anchors()
+    finally:
+        tmp_path.chmod(0o755)
+        folder.chmod(0o755)
+    assert str(raised.value).endswith("Permission denied")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=(OSError, ValueError, pytest.fail.Exception),
+    reason="an anchor that cannot be read is not reported",
+)
+def test_a_trust_anchor_that_is_not_a_pem_certificate_is_an_error(tmp_path, monkeypatch):
+    folder = _anchors(tmp_path)
+    (folder / "junk.pem").write_bytes(b"not a certificate")
+    monkeypatch.setenv(trust.TRUST_DIR_ENV, str(folder))
+    with pytest.raises(CryptnoxError, match=r"junk\.pem: not a well-formed PEM certificate file"):
+        trust.load_anchors()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=(OSError, ValueError, pytest.fail.Exception),
+    reason="an anchor that cannot be read is not reported",
+)
+def test_a_trust_directory_that_is_a_file_is_an_error(tmp_path, monkeypatch):
+    monkeypatch.setenv(trust.TRUST_DIR_ENV, str(_anchors(tmp_path) / "root.pem"))
+    with pytest.raises(CryptnoxError, match="Not a directory"):
+        trust.load_anchors()
