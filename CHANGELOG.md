@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `piv pin status`, `piv status`, `info` and `piv quickstart` say "1 try left" instead of
+  "1 tries left".
 - `info`, `piv status` and `report` no longer show a personalized card as partially
   personalized over a contactless reader: a PIN probe the interface refuses does not
   lower the personalization state.
