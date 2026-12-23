@@ -10,7 +10,7 @@ import hashlib
 import json
 
 import pytest
-from _cardfakes import ResponseAdapter, run, wire_session
+from _cardfakes import DEV_FULL, DEV_FULL_ERROR, ResponseAdapter, needs_dev_full, run, wire_session
 from _piv_card import PivResponder, UnwrappingScp03Card
 from cryptography.hazmat.primitives import serialization
 
@@ -87,3 +87,22 @@ def test_rsa_generate_refused_with_6f00_names_the_cause(card):
     result = run(_gen("--algorithm", "RSA2048"))
     assert result.exit_code != 0
     assert "GENERATE key 9C failed (SW=6F00):" in " ".join(result.output.split())
+
+
+@needs_dev_full
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
+)
+def test_a_public_key_that_cannot_be_written_is_shown_instead(card):
+    piv, scp, _ = card
+    result = run(["--json", *_gen("--out", DEV_FULL)])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["out"] is None
+    pub = serialization.load_pem_public_key(payload["public_key_pem"].encode())
+    der = pub.public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    assert der == _der(piv.key)
+    assert DEV_FULL_ERROR in result.stderr
+    assert [s[:3] for s in scp.secured].count(GENERATE) == 1

@@ -12,7 +12,16 @@ from __future__ import annotations
 import json
 
 import pytest
-from _cardfakes import ResponseAdapter, run, run_both_modes, wire_session
+from _cardfakes import (
+    DEV_FULL,
+    DEV_FULL_ERROR,
+    ResponseAdapter,
+    needs_dev_full,
+    run,
+    run_both_modes,
+    self_signed_der,
+    wire_session,
+)
 from _piv_card import PivResponder, UnwrappingScp03Card
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -21,6 +30,7 @@ from test_scp03 import GP_KEY, FakeScp03Card
 
 from cryptnox_id_cli.applets.piv import keyimport
 from cryptnox_id_cli.applets.piv import objects as piv_obj
+from cryptnox_id_cli.cli.commands.piv import quickstart as qs_cmd
 from cryptnox_id_cli.transport.scp03 import Scp03Keys
 
 SELECT_PIV = "00A404000BA00000030800001000010000"
@@ -387,3 +397,72 @@ def test_bad_options_are_refused_before_the_card(plain_scp03_card, extra, messag
     assert result.exit_code == 2
     assert message in " ".join(result.output.split())
     assert conn.log == []
+
+
+@needs_dev_full
+@pytest.mark.parametrize(
+    ("extra", "kind"),
+    [
+        (["--public-out", DEV_FULL], "public_key"),
+        (["--cert-out", DEV_FULL], "certificate"),
+        (["--cert-mode", "csr", "--csr-out", DEV_FULL], "csr"),
+    ],
+    ids=["public-out", "cert-out", "csr-out"],
+)
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
+)
+def test_an_output_that_cannot_be_written_stays_in_the_result(card, extra, kind):
+    result = run(["--json", *_qs(*extra)])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert all(step["status"] != "failed" for step in payload["steps"])
+    assert payload["outputs"][kind] is None
+    assert payload["unsaved"][kind].startswith("-----BEGIN ")
+    assert DEV_FULL_ERROR in result.stderr
+
+
+@needs_dev_full
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
+)
+def test_a_csr_that_cannot_be_written_is_printed(card):
+    result = run(_qs("--cert-mode", "csr", "--csr-out", DEV_FULL))
+    assert result.exit_code == 0, result.output
+    assert "CSR (not saved):" in result.output
+    assert "-----BEGIN CERTIFICATE REQUEST-----" in result.output
+
+
+@needs_dev_full
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
+)
+def test_a_kept_keys_public_key_that_cannot_be_written_stays_in_the_result(monkeypatch, apt):
+    monkeypatch.setenv("CRYPTNOX_PIV_PIN", "123456")
+    piv = PivResponder(
+        apt,
+        pin=b"123456",
+        key=ec.generate_private_key(ec.SECP256R1()),
+        status={0x80: (0x63, 0xC3), 0x81: (0x63, 0xC3)},
+        objects={bytes.fromhex("5FC10A"): piv_obj.wrap_certificate(self_signed_der("kept"))},
+    )
+    scp = UnwrappingScp03Card(on_secured=piv.secured, on_plain=piv.plain)
+    wire_session(monkeypatch, ResponseAdapter(scp), reader_name="Fake Reader 00 00")
+    result = run(["--json", *_qs("--public-out", DEV_FULL)])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["unsaved"]["public_key"].startswith("-----BEGIN PUBLIC KEY-----")
+    assert DEV_FULL_ERROR in result.stderr
+
+
+@needs_dev_full
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
+)
+def test_a_new_keys_unsaved_public_key_is_not_written_again(card, monkeypatch):
+    exported = []
+    monkeypatch.setattr(qs_cmd, "_export_kept_public_key", lambda run, path: exported.append(path))
+    result = run(["--json", *_qs("--public-out", DEV_FULL)])
+    assert result.exit_code == 0, result.output
+    assert exported == []
+    assert result.stderr.count(DEV_FULL_ERROR) == 1

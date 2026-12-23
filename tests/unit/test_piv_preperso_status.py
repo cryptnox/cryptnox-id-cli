@@ -10,7 +10,15 @@ import json
 
 import pytest
 import yaml
-from _cardfakes import ResponseAdapter, run, run_both_modes, wire_session
+from _cardfakes import (
+    DEV_FULL,
+    DEV_FULL_ERROR,
+    ResponseAdapter,
+    needs_dev_full,
+    run,
+    run_both_modes,
+    wire_session,
+)
 from test_piv_preperso_commands import PivAdminCard
 from test_state_detector import SELECT_PIV
 
@@ -200,3 +208,24 @@ def test_load_config_dry_run_previews_when_the_piv_applet_does_not_answer(monkey
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["dry_run"] is True
     assert conn.log[0].startswith("00A40400")
+
+
+@needs_dev_full
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
+)
+def test_a_profile_that_cannot_be_written_is_an_error():
+    result = run(["piv", "perso", "init-config", "--out", DEV_FULL])
+    assert result.exit_code == 1, result.output
+    assert f"error: {DEV_FULL_ERROR}" in result.output
+
+
+@needs_dev_full
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
+)
+def test_a_snapshot_that_cannot_be_written_is_an_error(monkeypatch):
+    wire_session(monkeypatch, ResponseAdapter(StatusCard()))
+    result = run(["piv", "perso", "export-config", "--out", DEV_FULL])
+    assert result.exit_code == 1, result.output
+    assert f"error: {DEV_FULL_ERROR}" in result.output

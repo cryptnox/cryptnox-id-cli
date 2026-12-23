@@ -9,7 +9,7 @@ import datetime
 import json
 
 import pytest
-from _cardfakes import run, run_both_modes, wire_session
+from _cardfakes import DEV_FULL, DEV_FULL_ERROR, needs_dev_full, run, run_both_modes, wire_session
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -207,3 +207,14 @@ def test_export_attestation_names_a_path_with_brackets_as_written(pki, card, tmp
     result = run(["piv", "export-attestation", "--out", str(out)])
     assert result.exit_code == 0, result.output
     assert f"Wrote PEM attestation to {out}" in " ".join(result.output.split())
+
+
+@needs_dev_full
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
+)
+def test_an_attestation_that_cannot_be_written_is_an_error(card, pki):
+    card(_der(pki["leaf"]))
+    result = run(["piv", "export-attestation", "--out", DEV_FULL])
+    assert result.exit_code == 1, result.output
+    assert f"error: {DEV_FULL_ERROR}" in result.output

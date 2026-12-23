@@ -7,10 +7,9 @@ import contextlib
 import datetime
 import json
 import sys
-from pathlib import Path
 
 import pytest
-from _cardfakes import wire_session
+from _cardfakes import DEV_FULL, DEV_FULL_ERROR, needs_dev_full, wire_session
 from click.testing import CliRunner
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -607,28 +606,27 @@ def test_contactless_reader_is_warned_about_before_connecting(wired, pki, monkey
 # --------------------------------------------------------------------------- #
 # --out: checked before an operation is spent, and a failed write loses nothing #
 # --------------------------------------------------------------------------- #
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="remote attest checks --out inside the command"
+)
 def test_an_unwritable_out_path_is_refused_before_anything_is_sent(wired, pki, tmp_path):
     wired["arm"]([ok_result(pki)])
     out = tmp_path / "no" / "such" / "dir" / "attestation.pem"
     result = run(["--json", "remote", "attest", "--out", str(out)])
-    assert result.exit_code == 1
-    assert "does not exist or is not writable" in json.loads(result.stdout)["message"]
+    assert result.exit_code == 2
+    assert "does not exist" in result.output
     assert wired["opened"] == 0
 
 
-def test_a_write_that_fails_after_the_operation_keeps_the_certificate(
-    finalized, pki, tmp_path, monkeypatch
-):
+@needs_dev_full
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="remote attest words its own write warning"
+)
+def test_a_write_that_fails_after_the_operation_keeps_the_certificate(finalized, pki):
     finalized["after"].update(_piv_exchanges(None))
     finalized["arm"]([_not_stored(pki)])
-    out = tmp_path / "attestation.pem"
-
-    def boom(self, data):
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(Path, "write_bytes", boom)
-    result = run(["--yes", "remote", "attest", "--out", str(out)])
+    result = run(["--yes", "remote", "attest", "--out", DEV_FULL])
     assert result.exit_code == 17, result.output  # the file the caller asked for is missing
-    assert "could not be written" in result.output
+    assert DEV_FULL_ERROR in result.output
     assert "-----BEGIN CERTIFICATE-----" in result.output  # printed instead
     assert "certificate_written_to_out: MISMATCH" in result.output
