@@ -222,9 +222,6 @@ def test_a_refused_ping_exits_16_with_its_reason(service):
     assert error["retry_in_seconds"] == 42
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_ping_shows_the_endpoint_escaped(service, monkeypatch):
     monkeypatch.setenv(rchannel.URL_ENV, f"ws://localhost:9999/{HOSTILE}")
     service["arm"]([PONG])

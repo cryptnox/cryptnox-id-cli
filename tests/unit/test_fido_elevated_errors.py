@@ -148,9 +148,6 @@ def test_an_elevated_terminal_gets_a_note_and_runs_directly(monkeypatch):
     assert "FIDO2 applet selected." in result.stdout
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_the_child_error_shows_outside_text_escaped(monkeypatch):
     _windows(monkeypatch, code=1, write=json.dumps({"error": "x", "message": HOSTILE}))
     result = run(["--yes", "fido", "ping"])

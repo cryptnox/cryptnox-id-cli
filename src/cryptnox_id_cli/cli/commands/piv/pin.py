@@ -11,6 +11,7 @@ from rich.markup import escape
 
 from cryptnox_id_cli.applets.piv import verifier
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.output.render import escape_untrusted
 
 from .primitives import (
     PIN_INPUT,
@@ -41,7 +42,7 @@ def pin_status(app: AppContext) -> None:
             c.print(f"  {label}: {_styled_status(st, 'green')}")
         note = probe.note
         if note:
-            c.print(f"[yellow]*[/yellow] {escape(note[0].upper() + note[1:])}")
+            c.print(f"[yellow]*[/yellow] {escape_untrusted(note[0].upper() + note[1:])}")
 
     app.out.result(probe.to_dict(), human)
 
@@ -66,11 +67,12 @@ def _show_outcome(app: AppContext, label: str, outcome: verifier.Outcome) -> Non
         if outcome.ok:
             c.print(f"[green]{label} {verb}.[/green]")
             return
-        c.print(f"[red]{label} not {verb}:[/red] {escape(outcome.message)} (SW={outcome.sw_hex})")
+        message = escape_untrusted(outcome.message)
+        c.print(f"[red]{label} not {verb}:[/red] {message} (SW={outcome.sw_hex})")
         if outcome.recovery:
             c.print(f"  [red]{escape(outcome.recovery)}[/red]")
         if outcome.hint:
-            c.print(f"  [yellow]{escape(outcome.hint)}[/yellow]")
+            c.print(f"  [yellow]{escape_untrusted(outcome.hint)}[/yellow]")
 
     app.out.result(outcome.payload(), human)
     _exit_if_refused(outcome.ok)

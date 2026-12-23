@@ -7,14 +7,13 @@ from __future__ import annotations
 
 import click
 from rich.console import Console
-from rich.markup import escape
 
 from cryptnox_id_cli.applets.piv import constants as pivc
 from cryptnox_id_cli.applets.piv import inventory as inventory_mod
 from cryptnox_id_cli.applets.piv.objects import object_by_name
 from cryptnox_id_cli.applets.piv.slots import PIV_SLOTS
 from cryptnox_id_cli.cli.context import AppContext
-from cryptnox_id_cli.output.render import state_style
+from cryptnox_id_cli.output.render import escape_untrusted, state_style
 from cryptnox_id_cli.state import StateDetector
 from cryptnox_id_cli.util import tlv
 from cryptnox_id_cli.util.hexutil import to_hex
@@ -45,7 +44,7 @@ def info(app: AppContext) -> None:
     def human(c: Console) -> None:
         c.print("[bold]PIV applet[/bold]")
         c.print(f"  AID:   {apt.aid_hex}")
-        c.print(f"  URL:   {escape(str(apt.url))}")
+        c.print(f"  URL:   {escape_untrusted(apt.url)}")
         c.print(f"\n  Supported algorithms: {', '.join(supported)}")
         c.print(f"  Key slots: {', '.join(s.ref_hex for s in PIV_SLOTS)}")
         c.print(f"\n[dim]{note}[/dim]")
@@ -102,7 +101,7 @@ def status(app: AppContext) -> None:
                 table.add_row(name, _OBJECT_PRESENCE[present])
             c.print(table)
         for note in st.notes:
-            c.print(f"[yellow]*[/yellow] {escape(note)}")
+            c.print(f"[yellow]*[/yellow] {escape_untrusted(note)}")
 
     app.out.result(payload, human)
 
@@ -331,7 +330,7 @@ def validate(app: AppContext, profile: str | None) -> None:
                 mark = "[yellow]unknown[/yellow]"
             else:
                 mark = "[yellow]absent[/yellow]"
-            table.add_row(str(ch["check"]), mark, str(ch["detail"]))
+            table.add_row(str(ch["check"]), mark, escape_untrusted(ch["detail"]))
         c.print(table)
         c.print(f"\n[dim]{payload['note']}[/dim]")
 

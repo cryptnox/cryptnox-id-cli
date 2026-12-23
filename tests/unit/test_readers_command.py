@@ -89,9 +89,6 @@ def test_only_a_third_party_reader_asks_for_an_explicit_choice(readers):
 
 
 @pytest.mark.parametrize("count", [1, 2], ids=["recommended", "choose-one"])
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_reader_names_are_shown_escaped(readers, count):
     readers(*(ReaderInfo(i, f"ACS {HOSTILE} {i}", True, ATR) for i in range(count)))
     human = run(["readers"])

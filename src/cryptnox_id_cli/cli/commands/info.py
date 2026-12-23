@@ -9,10 +9,9 @@ import contextlib
 
 import click
 from rich.console import Console
-from rich.markup import escape
 
 from cryptnox_id_cli.cli.context import AppContext
-from cryptnox_id_cli.output.render import state_style
+from cryptnox_id_cli.output.render import escape_untrusted, state_style
 from cryptnox_id_cli.state import StateDetector
 from cryptnox_id_cli.state.model import CardState
 from cryptnox_id_cli.transport.apdu import APDU
@@ -66,7 +65,7 @@ def command(app: AppContext) -> None:
     payload["cplc"] = cplc
 
     def human(c: Console) -> None:
-        c.print(f"[bold]Reader:[/bold] {app.resolved_reader}")
+        c.print(f"[bold]Reader:[/bold] {escape_untrusted(app.resolved_reader)}")
         c.print(f"[bold]ATR:[/bold]    {state.atr_hex or '-'}")
         if cplc and cplc.get("ic_serial"):
             c.print(f"[bold]Serial:[/bold] {cplc['ic_serial']} (CPLC)")
@@ -87,7 +86,9 @@ def command(app: AppContext) -> None:
                 piv_detail += ", finalized"
         table.add_row("PIV", state_style(state.piv.label), piv_detail or "-")
         # FIDO
-        fido_detail = ", ".join(state.fido_versions) if state.fido_versions else ""
+        fido_detail = (
+            escape_untrusted(", ".join(state.fido_versions)) if state.fido_versions else ""
+        )
         table.add_row("FIDO2", state_style(state.fido.label), fido_detail or "-")
         # DESFire
         desfire_detail = "-"
@@ -97,7 +98,7 @@ def command(app: AppContext) -> None:
         table.add_row("MIFARE DESFire", state_style(state.desfire.label), desfire_detail)
         # Genuineness / attestation applet
         subject = state.genuine_leaf_subject
-        genuine_detail = escape(subject) if subject else "-"
+        genuine_detail = escape_untrusted(subject) if subject else "-"
         table.add_row("Genuineness", state_style(state.genuine.label), genuine_detail)
         c.print(table)
 
@@ -108,6 +109,6 @@ def command(app: AppContext) -> None:
         if state.notes:
             c.print("")
             for note in state.notes:
-                c.print(f"[yellow]*[/yellow] {escape(note)}")
+                c.print(f"[yellow]*[/yellow] {escape_untrusted(note)}")
 
     app.out.result(payload, human)

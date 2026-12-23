@@ -26,12 +26,12 @@ from typing import TypeVar
 
 import click
 from rich.console import Console
-from rich.markup import escape
 
 from cryptnox_id_cli.applets.fido import authdata
 from cryptnox_id_cli.applets.fido import constants as fido_c
 from cryptnox_id_cli.applets.fido.ctap import Ctap2Client, describe_get_info
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.output.render import escape_untrusted
 from cryptnox_id_cli.transport.elevation import (
     FIDO_WINDOWS_MESSAGE,
     fido_elevation_status,
@@ -69,7 +69,10 @@ def _render_elevated_result(app: AppContext, payload: dict) -> None:
         sys.stdout.write(json.dumps(payload, indent=2, default=str) + "\n")
         return
     if "error" in payload:  # the child's error funnel wrote it
-        app.out.error(f"{payload.get('message') or payload['error']} (ran as Administrator)")
+        message = escape_untrusted(
+            payload.get("message") or payload["error"], keep_line_breaks=True
+        )
+        app.out.error(f"{message} (ran as Administrator)")
         return
     app.out.console.print("[dim]result (ran as Administrator):[/dim]")
     app.out.console.print_json(data=payload)
@@ -127,7 +130,7 @@ def ping(app: AppContext) -> None:
     app.out.result(
         {"selected": True, "version": version},
         lambda c: c.print(
-            f"[green]FIDO2 applet selected.[/green] Version string: {escape(version)}"
+            f"[green]FIDO2 applet selected.[/green] Version string: {escape_untrusted(version)}"
         ),
     )
 
@@ -165,15 +168,15 @@ def _render_info(app: AppContext, info: dict[str, object]) -> None:
         ]
         table = app.out.table("Property", "Value")
         for name, value in rows:
-            table.add_row(name, escape(value))
+            table.add_row(name, escape_untrusted(value))
         options = info.get("options")
         if isinstance(options, dict):
             for opt, val in sorted(options.items()):
-                table.add_row(escape(f"option {opt}"), escape(str(val)))
+                table.add_row(escape_untrusted(f"option {opt}"), escape_untrusted(val))
         algorithms = info.get("algorithms")
         if isinstance(algorithms, list):
             algs = ", ".join(f"{a.get('alg')} ({a.get('type')})" for a in algorithms)
-            table.add_row("Algorithms", escape(algs))
+            table.add_row("Algorithms", escape_untrusted(algs))
         c.print(table)
 
     app.out.result(info, human)
@@ -526,7 +529,7 @@ def credential_list(app: AppContext, pin_env: str, protocol: str) -> None:
             f"(room for ~{payload['max_remaining']} more)"
         )
         for cr in payload["credentials"]:  # type: ignore[attr-defined]
-            rp, user = escape(str(cr["rp_id"])), escape(str(cr["user"]))
+            rp, user = escape_untrusted(cr["rp_id"]), escape_untrusted(cr["user"])
             c.print(f"  - rp={rp}  user={user}  id={cr['credential_id']}")
 
     app.out.result(payload, human)
@@ -614,7 +617,7 @@ def config_show(app: AppContext) -> None:
         ]
         table = app.out.table("Property", "Value")
         for name, value in rows:
-            table.add_row(name, str(value))
+            table.add_row(name, escape_untrusted(value))
         c.print(table)
         c.print("[dim]bio enrollment and large-blob are not implemented by this applet.[/dim]")
 
@@ -648,7 +651,8 @@ def config_toggle_always_uv(app: AppContext, pin_env: str | None, protocol: str)
     app.out.result(
         payload,
         lambda c: c.print(
-            f"alwaysUv: {payload['always_uv_before']} -> [bold]{payload['always_uv_after']}[/bold]"
+            f"alwaysUv: {escape_untrusted(payload['always_uv_before'])} -> "
+            f"[bold]{escape_untrusted(payload['always_uv_after'])}[/bold]"
         ),
     )
 
@@ -699,8 +703,8 @@ def config_min_pin_length(
     app.out.result(
         payload,
         lambda c: c.print(
-            f"min PIN length: {payload['min_pin_length_before']} -> "
-            f"[bold]{payload['min_pin_length_after']}[/bold]"
+            f"min PIN length: {escape_untrusted(payload['min_pin_length_before'])} -> "
+            f"[bold]{escape_untrusted(payload['min_pin_length_after'])}[/bold]"
         ),
     )
 

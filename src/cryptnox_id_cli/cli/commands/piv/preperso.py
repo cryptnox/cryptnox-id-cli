@@ -27,6 +27,7 @@ from cryptnox_id_cli.applets.piv.ssd import (
     describe_security_domain,
 )
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.output.render import escape_untrusted
 from cryptnox_id_cli.secrets.resolver import (
     resolve_mgmt_key,
     resolve_scp03_keys,
@@ -265,10 +266,10 @@ def load_config(
         profile.contactless_pin_warning(),
     ):
         if warning:
-            app.out.warn(warning)
+            app.out.warn(escape_untrusted(warning))
     note = profile.fips_mode_note()
     if note:
-        app.out.note(note)
+        app.out.note(escape_untrusted(note))
 
     if dry_run or app.dry_run:
         if not profile.fips_mode:
@@ -289,10 +290,11 @@ def load_config(
         }
 
         def human(con: Console) -> None:
-            con.print(f"[bold]DRY RUN[/bold] - profile '{profile.name}' ({profile.mode})")
+            name, mode = escape_untrusted(profile.name), escape_untrusted(profile.mode)
+            con.print(f"[bold]DRY RUN[/bold] - profile '{name}' ({mode})")
             con.print(f"  {len(ops)} operations, each sent as a short PUT DATA ADMIN command:")
             for label, op in ops:
-                con.print(f"    [{op[0]:#04x}] {label}")
+                con.print(f"    [{op[0]:#04x}] {escape_untrusted(label)}")
             con.print("\n  [dim]Nothing was sent to the card.[/dim]")
 
         app.out.result(result, human)
@@ -330,15 +332,14 @@ def load_config(
     def report(con: Console) -> None:
         for s in sent:
             mark = "[green]ok[/green]" if s["ok"] else f"[red]{s['sw']}[/red]"
-            con.print(f"  {mark}  {s['op']}")
+            con.print(f"  {mark}  {escape_untrusted(s['op'])}")
         if applied_ok:
-            con.print(
-                f"\n[green]Applied profile '{profile.name}'[/green] ({len(sent)} operations)."
-            )
+            name = escape_untrusted(profile.name)
+            con.print(f"\n[green]Applied profile '{name}'[/green] ({len(sent)} operations).")
         else:
             if failed is None:  # unreachable: this branch exists because an op failed
                 raise RuntimeError("stopped without a failing operation")
-            con.print(f"\n[red]Stopped at[/red] {failed[0]} (SW={failed[1]}).")
+            con.print(f"\n[red]Stopped at[/red] {escape_untrusted(failed[0])} (SW={failed[1]}).")
             con.print(
                 "  Operations before it were applied. An existing element cannot be changed "
                 "or removed; add missing key objects with `piv perso generate-key "

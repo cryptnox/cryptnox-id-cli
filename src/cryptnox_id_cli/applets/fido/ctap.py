@@ -59,7 +59,11 @@ class Ctap2Client:
         status = resp.data[0]
         if status != 0x00:
             raise CtapStatusError(status, context=context)
-        return cbor2.loads(resp.data[1:]) if len(resp.data) > 1 else None
+        try:
+            return cbor2.loads(resp.data[1:]) if len(resp.data) > 1 else None
+        except cbor2.CBORDecodeError as exc:
+            # cbor2's pure-Python decoder quotes the raw answer in its message.
+            raise CtapStatusError(0x12, context=context) from exc
 
     def get_info(self) -> dict:
         info = self.command(c.CTAP_GET_INFO, context="authenticatorGetInfo")
@@ -194,7 +198,10 @@ class Ctap2Client:
         auth_data = resp.get(c.MCR_AUTH_DATA) if isinstance(resp, dict) else None
         if not isinstance(auth_data, (bytes, bytearray)):
             raise CtapStatusError(0x12, context="makeCredential")
-        parsed = parse_authenticator_data(bytes(auth_data))
+        try:
+            parsed = parse_authenticator_data(bytes(auth_data))
+        except (ValueError, cbor2.CBORDecodeError) as exc:
+            raise CtapStatusError(0x12, context="makeCredential") from exc
         return {
             "fmt": resp.get(c.MCR_FMT),
             "auth_data": bytes(auth_data),

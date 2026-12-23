@@ -17,6 +17,7 @@ from cryptnox_id_cli.applets.piv import perso as perso_mod
 from cryptnox_id_cli.applets.piv.admin import PivAdmin
 from cryptnox_id_cli.cli.context import AppContext
 from cryptnox_id_cli.crypto import x509util
+from cryptnox_id_cli.output.render import escape_untrusted
 from cryptnox_id_cli.secrets.resolver import resolve_scp03_keys, resolve_secret
 from cryptnox_id_cli.transport.errors import CryptnoxError, StatusWordError
 
@@ -446,7 +447,7 @@ def perso_import_p12(
             for s in steps:
                 via = "chained" if s["chained"] else "single APDU"
                 c.print(f"    {s['element']}: {s['bytes']} bytes ({via}, own SCP03 session)")
-            subject = escape(str(cert_desc.get("subject")))
+            subject = escape_untrusted(cert_desc.get("subject"))
             c.print(f"    certificate ({subject}): chained PUT DATA")
             if extras:
                 c.print(f"    [dim]{len(extras)} chain certificate(s) ignored[/dim]")
@@ -491,7 +492,7 @@ def perso_import_p12(
 
     def human(c: Console) -> None:
         c.print(f"[green]Imported {alg_name} credential into slot {slot}[/green].")
-        subject = escape(str(cert_desc.get("subject")))
+        subject = escape_untrusted(cert_desc.get("subject"))
         c.print(f"  Certificate: {subject} (expires {cert_desc.get('not_after')})")
         if extras:
             c.print(f"  [dim]{len(extras)} chain certificate(s) ignored.[/dim]")

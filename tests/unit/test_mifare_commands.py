@@ -249,12 +249,7 @@ def test_sdm_read_reports_the_url_and_the_mac_verdict(monkeypatch):
     [
         "&n=a[/x]b",
         "&n=[b]S[/b]",
-        pytest.param(
-            "&e= :thumbs_up:",
-            marks=pytest.mark.xfail(
-                strict=True, raises=AssertionError, reason="the code becomes an emoji"
-            ),
-        ),
+        "&e= :thumbs_up:",
     ],
 )
 def test_sdm_read_prints_the_ndef_text_as_written(monkeypatch, tail):
@@ -273,9 +268,6 @@ def test_sdm_read_prints_the_ndef_text_as_written(monkeypatch, tail):
         ("&n=a\x00b\x7fc\td\re", "&n=a\\x00b\\x7fc\\td\\re"),
     ],
     ids=["newline", "csi", "osc", "nul-del-tab-cr"],
-)
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
 )
 def test_sdm_read_shows_control_characters_from_the_tag_escaped(monkeypatch, tail, shown):
     _sdm_tag(monkeypatch, SDM_URL + tail)

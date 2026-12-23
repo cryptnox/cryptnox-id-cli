@@ -209,9 +209,6 @@ def test_the_piv_applet_shows_a_generic_name_not_its_label(mock_connection, monk
     assert label.decode() not in text
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_reader_fido_versions_and_genuineness_subject_are_shown_escaped(
     mock_connection, monkeypatch
 ):
@@ -229,9 +226,6 @@ def test_reader_fido_versions_and_genuineness_subject_are_shown_escaped(
     assert payload["fido"]["versions"] == [HOSTILE]
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_notes_naming_the_reader_are_shown_escaped(mock_connection, monkeypatch):
     _, atr, exchanges = _blank_contactless()
     wire_session(monkeypatch, mock_connection(atr, exchanges, []), reader_name=HOSTILE)

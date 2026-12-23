@@ -634,9 +634,6 @@ def test_a_write_that_fails_after_the_operation_keeps_the_certificate(
     assert "certificate_written_to_out: MISMATCH" in result.output
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_certificate_names_are_shown_escaped(wired, pki):
     key = ec.generate_private_key(ec.SECP256R1())
     name = _name(HOSTILE, UID)
@@ -646,9 +643,6 @@ def test_certificate_names_are_shown_escaped(wired, pki):
     assert text.count(HOSTILE_SHOWN) >= 2, text
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="text around the certificate is printed"
-)
 def test_only_the_certificate_is_printed_from_the_answer(finalized, pki):
     finalized["after"].update(_piv_exchanges(None))
     pem = f"FORGED-BEFORE\n{pki['leaf_pem']}FORGED-AFTER\n"

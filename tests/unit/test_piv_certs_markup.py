@@ -82,9 +82,6 @@ def test_inspect_prints_subject_and_issuer_as_written(card, slot, subject, issue
     assert f"issuer: {issuer}" in result.output
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_control_characters_in_names_are_shown_escaped(monkeypatch, mock_connection):
     der = _cert(f"CN={HOSTILE}", f"CN={HOSTILE}")
     exchanges = {SELECT_PIV: APT + "|9000", _get_data("5FC105"): _object(der)}

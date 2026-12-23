@@ -520,9 +520,6 @@ def test_verify_prints_a_reason_naming_a_bracketed_issuer_as_written(monkeypatch
     assert "- not anchored: no pinned root issues 'CN=SUB a[/x]b'" in text
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_info_shows_the_leaf_and_issuer_escaped(monkeypatch):
     _card(monkeypatch, _chain("TEST ROOT CA", HOSTILE, HOSTILE))
     human = run(["genuine", "info"])
@@ -531,9 +528,6 @@ def test_info_shows_the_leaf_and_issuer_escaped(monkeypatch):
 
 
 @pytest.mark.parametrize("anchored", [True, False], ids=["anchored", "not-anchored"])
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_verify_shows_the_leaf_chain_and_reasons_escaped(monkeypatch, tmp_path, anchored):
     pki = _chain("TEST ROOT CA", HOSTILE, HOSTILE)
     _card(monkeypatch, pki)

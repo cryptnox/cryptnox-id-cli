@@ -10,6 +10,7 @@ import sys
 from collections.abc import Callable
 
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 
@@ -29,8 +30,11 @@ class Output:
         # Elevated child: results and errors are also written here for the parent's console.
         self.result_path = result_path
         # In JSON mode we keep stdout pure (no rich), so diagnostics go to stderr.
-        self.console = Console(no_color=no_color, highlight=False, soft_wrap=True)
-        self.err = Console(stderr=True, no_color=no_color, highlight=False, soft_wrap=True)
+        # A :name: code in text from a card or service must print as written.
+        self.console = Console(no_color=no_color, highlight=False, soft_wrap=True, emoji=False)
+        self.err = Console(
+            stderr=True, no_color=no_color, highlight=False, soft_wrap=True, emoji=False
+        )
 
     # -- results ------------------------------------------------------------ #
     def capture(self, payload: dict) -> None:
@@ -98,3 +102,15 @@ def state_style(label: str) -> str:
     if label in {"Unknown"} or label.endswith("NotPresent"):
         return f"[dim]{label}[/dim]"
     return label
+
+
+def escape_untrusted(text: object, *, keep_line_breaks: bool = False) -> str:
+    """Text from a card, tag or service, safe to print through rich markup."""
+    # Shown escaped rather than dropped, so tampered text stays visible.
+    visible = "".join(
+        c
+        if c.isprintable() or (keep_line_breaks and c == "\n")
+        else c.encode("unicode_escape").decode()
+        for c in str(text)
+    )
+    return escape(visible)

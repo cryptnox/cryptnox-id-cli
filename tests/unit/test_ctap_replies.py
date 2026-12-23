@@ -223,7 +223,6 @@ def _auth_data(cose_key: bytes) -> bytes:
     ],
     ids=["getInfo", "makeCredential-key"],
 )
-@pytest.mark.xfail(strict=True, raises=ValueError, reason="cbor2's own error leaves the client")
 def test_a_reply_that_does_not_decode_is_invalid_cbor(call, reply):
     cl, _ = client(reply)
     with pytest.raises(CtapStatusError) as exc:

@@ -330,9 +330,6 @@ def test_an_unrecognised_refusal_is_not_repeated_as_a_note(wired):
     assert "reported inspect as failed: rate limit" in result.stderr
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_inspect_shows_the_endpoint_and_reader_escaped(wired, monkeypatch):
     wire_session(monkeypatch, wired["conn"], reader_name=HOSTILE)
     monkeypatch.setenv(rchannel.URL_ENV, f"ws://localhost:9999/{HOSTILE}")

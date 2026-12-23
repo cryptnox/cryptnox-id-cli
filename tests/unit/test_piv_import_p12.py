@@ -172,18 +172,12 @@ def test_import_names_a_bracketed_subject_as_written(card, tmp_path):
     assert "Certificate: CN=Holder a[/x]b (expires" in " ".join(result.output.split())
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_dry_run_shows_the_certificate_subject_escaped(tmp_path):
     path = _p12(tmp_path, cert=_cert(HOSTILE, KEY), cas=())
     text = terminal_text(run(_args(path, "--dry-run")).output)
     assert f"certificate (CN={HOSTILE_SHOWN}): chained PUT DATA" in text
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_import_shows_the_certificate_subject_escaped(card, tmp_path):
     path = _p12(tmp_path, cert=_cert(HOSTILE, KEY), cas=())
     result = run(_args(path, "--no-smoke-test"))

@@ -10,6 +10,7 @@ from rich.console import Console
 from rich.markup import escape
 
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.output.render import escape_untrusted
 
 from .card import build_text, open_card, piv_build
 from .render import print_channel, print_checks, print_header, print_result
@@ -32,8 +33,8 @@ def run_read_only(ctx: click.Context, op: str) -> None:
     build: dict[str, object] | None = None
     try:
         if not production:
-            app.out.warn(f"connecting to a non-production endpoint: {url}")
-        app.out.note(f"remote {op} via {url}")
+            app.out.warn(f"connecting to a non-production endpoint: {escape_untrusted(url)}")
+        app.out.note(f"remote {op} via {escape_untrusted(url)}")
         report = relay_operation(app, ctx, card, op, {}, url)
         if op == "inspect":
             build = piv_build(card.session)

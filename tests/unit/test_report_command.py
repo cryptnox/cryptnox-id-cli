@@ -215,7 +215,6 @@ def test_out_names_a_path_with_brackets_as_written(wire, tmp_path):
     assert f"Report written to {out}" in " ".join(human.split())
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="the code becomes an emoji")
 def test_report_prints_emoji_codes_as_written(wire):
     wire(_full_card(leaf_cn=HOSTILE))
     result = run(["report", "full"])

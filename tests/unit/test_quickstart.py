@@ -10,7 +10,6 @@ from types import SimpleNamespace
 import pytest
 from _cardfakes import HOSTILE, HOSTILE_SHOWN, QueueConn, terminal_text
 from click.testing import CliRunner
-from rich.errors import MarkupError
 
 from cryptnox_id_cli.applets.piv.piv import PivApplet
 from cryptnox_id_cli.cli.commands import piv as piv_cmd
@@ -816,17 +815,9 @@ def _result_for(reader: str | None, *, json_mode: bool, note: str = "") -> None:
     quickstart_report._show_result(run, executed, "PivPrePersonalized", "PivPersonalized", False)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=MarkupError, reason="a closing tag in the note breaks the table"
-)
 def test_result_shows_step_notes_escaped(capsys):
     _result_for("R", json_mode=False, note=HOSTILE)
     assert HOSTILE_SHOWN in terminal_text(capsys.readouterr().out)
-
-
-PASTED_AS_IS = pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the name goes into the command as it is"
-)
 
 
 @pytest.mark.parametrize(
@@ -835,9 +826,9 @@ PASTED_AS_IS = pytest.mark.xfail(
         ("ACS ACR39U ICC Reader [PICC] 01 00", '"ACS ACR39U ICC Reader [PICC] 01 00"'),
         ("Lecteur à puce 0", '"Lecteur à puce 0"'),
         ("ACS x & calc | rem 00", '"ACS x & calc | rem 00"'),
-        pytest.param("ACS $(touch pwned) `id` 00", '"<your contact reader>"', marks=PASTED_AS_IS),
-        pytest.param("ACS %PATH% 00", '"<your contact reader>"', marks=PASTED_AS_IS),
-        pytest.param(HOSTILE, '"<your contact reader>"', marks=PASTED_AS_IS),
+        ("ACS $(touch pwned) `id` 00", '"<your contact reader>"'),
+        ("ACS %PATH% 00", '"<your contact reader>"'),
+        (HOSTILE, '"<your contact reader>"'),
         (None, '"<your contact reader>"'),
     ],
     ids=["plain", "non-ascii", "ampersand", "shell-syntax", "percent", "control", "no-reader"],

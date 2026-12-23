@@ -173,9 +173,6 @@ def _hostile_profile(tmp_path, *, fips_mode: bool = True) -> str:
     return str(path)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_load_config_dry_run_shows_the_profile_text_escaped(tmp_path):
     path = _hostile_profile(tmp_path, fips_mode=False)
     result = run(["piv", "perso", "load-config", "--file", path, "--dry-run"])
@@ -194,9 +191,6 @@ def test_load_config_dry_run_shows_the_profile_text_escaped(tmp_path):
         ([0x6A80], f"Stopped at container {HOSTILE_SHOWN}"),
     ],
     ids=["applied", "stopped"],
-)
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
 )
 def test_load_config_shows_the_profile_text_escaped(monkeypatch, tmp_path, put_sws, shown):
     _wire(monkeypatch, put_sws=list(put_sws), secure_on_put=False)

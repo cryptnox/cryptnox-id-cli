@@ -201,9 +201,6 @@ def test_dry_run_still_reads_a_public_object(card):
     assert CHUID.hex().upper() in result.output
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_info_shows_the_application_url_escaped(monkeypatch, mock_connection):
     apt = tlv.build(
         0x61,

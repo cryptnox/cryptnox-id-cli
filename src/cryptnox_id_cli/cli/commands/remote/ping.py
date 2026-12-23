@@ -12,6 +12,7 @@ import click
 
 from cryptnox_id_cli import CLI_NAME, __version__
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.output.render import escape_untrusted
 from cryptnox_id_cli.remote import channel as rchannel
 from cryptnox_id_cli.remote import protocol as rproto
 from cryptnox_id_cli.remote import relay
@@ -40,7 +41,7 @@ def ping(ctx: click.Context) -> None:
     app: AppContext = ctx.obj
     url, production = endpoint("ping")
     if not production:
-        app.out.warn(f"connecting to a non-production endpoint: {url}")
+        app.out.warn(f"connecting to a non-production endpoint: {escape_untrusted(url)}")
     with rchannel.open_channel(url) as ch:
         answer = relay.ping(ch)
 

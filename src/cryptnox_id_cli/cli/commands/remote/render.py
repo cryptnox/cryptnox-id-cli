@@ -12,10 +12,13 @@ from __future__ import annotations
 
 import json
 
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
 from rich.console import Console
 from rich.markup import escape
 
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.output.render import escape_untrusted
 from cryptnox_id_cli.remote import protocol as rproto
 
 from .card import build_text
@@ -124,8 +127,8 @@ def print_checks(c: Console, checks: dict[str, object]) -> None:
 def print_header(
     c: Console, op: str, url: str, card: dict[str, object], relayed: dict[str, object]
 ) -> None:
-    c.print(f"[bold]remote {op}[/bold]  {escape(url)}")
-    c.print(f"  Reader: {escape(str(card['reader']))}")
+    c.print(f"[bold]remote {op}[/bold]  {escape_untrusted(url)}")
+    c.print(f"  Reader: {escape_untrusted(card['reader'])}")
     c.print(f"  ATR:    {card['atr']}")
     if card.get("cplc_uid"):
         c.print(f"  UID:    {card['cplc_uid']} (CPLC, read locally)")
@@ -183,7 +186,7 @@ def print_ping(
     others: list[str],
     skew: int | None,
 ) -> None:
-    c.print(f"[bold]remote ping[/bold]  {escape(url)}")
+    c.print(f"[bold]remote ping[/bold]  {escape_untrusted(url)}")
 
     build = service.get("build")
     if isinstance(build, dict) and build.get("commit"):
@@ -238,8 +241,11 @@ def print_ping(
         )
 
 
-def pem_lines(pem: str) -> str:
-    """A PEM from the service with each line stripped of control sequences, line breaks kept."""
-    return "\n".join(
-        rproto.sanitize_server_text(line, limit=128) for line in pem.strip().splitlines()
-    )
+def certificates_pem(pem: str) -> str:
+    """The certificates in a PEM from the service, re-encoded so no other text is printed."""
+    try:
+        certs = x509.load_pem_x509_certificates(pem.encode("utf-8"))
+    except ValueError:
+        return ""
+    encoded = (cert.public_bytes(serialization.Encoding.PEM).decode("ascii") for cert in certs)
+    return "".join(encoded).strip()

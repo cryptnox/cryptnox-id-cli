@@ -10,16 +10,12 @@ breaks stay, because the CLI writes some messages over several lines itself.
 
 from __future__ import annotations
 
-import pytest
 from _cardfakes import HOSTILE, HOSTILE_SHOWN, run
 
 from cryptnox_id_cli.cli.context import AppContext
 from cryptnox_id_cli.transport.errors import CryptnoxError
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_error_messages_show_outside_text_escaped_and_keep_their_line_breaks(monkeypatch):
     def refuse(self, *args, **kwargs):
         raise CryptnoxError(f"reader {HOSTILE} failed.\nRe-run with --reader.")

@@ -343,17 +343,11 @@ def test_info_prints_card_strings_as_written(info_card):
         assert text in result.stdout
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_ping_shows_the_version_string_escaped(info_card):
     info_card(FULL_INFO, version=HOSTILE.encode())
     assert f"Version string: {HOSTILE_SHOWN}" in terminal_text(run(["fido", "ping"]).output)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_info_shows_the_authenticator_strings_escaped(info_card):
     info = dict(FULL_INFO)
     info[c.INFO_VERSIONS] = [HOSTILE]
@@ -367,17 +361,11 @@ def test_info_shows_the_authenticator_strings_escaped(info_card):
     assert text.count(HOSTILE_SHOWN) >= 5
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_config_show_shows_the_authenticator_values_escaped(info_card):
     info_card({**FULL_INFO, c.INFO_MIN_PIN_LENGTH: HOSTILE})
     assert HOSTILE_SHOWN in terminal_text(run(["fido", "config", "show"]).output)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_credential_list_shows_user_names_escaped(monkeypatch):
     card = FakeCredMgmtCard(names=(HOSTILE, "bob"))
     wire_session(monkeypatch, _pin_cred_card(b"1234", card=card))

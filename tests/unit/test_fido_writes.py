@@ -244,9 +244,6 @@ def test_reset_on_a_terminal_wants_the_phrase(monkeypatch, typed, reset):
     ],
     ids=["always-uv", "min-pin-length"],
 )
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_config_changes_show_the_old_value_escaped(monkeypatch, card, args, shown):
     wire_session(monkeypatch, card)
     assert shown in terminal_text(run(["--yes", "fido", "config", *args]).output)

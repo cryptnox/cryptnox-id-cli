@@ -305,9 +305,6 @@ def hostile_reader(monkeypatch, mock_connection):
     ],
     ids=["pin-status", "pin-verify-refused", "pin-verify-no-tries", "status", "validate"],
 )
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="control characters reach the terminal"
-)
 def test_hints_show_the_reader_name_escaped(hostile_reader, args, verify_sw):
     hostile_reader(verify_sw)
     assert f"Reader '{HOSTILE_SHOWN}'" in terminal_text(_cardfakes.run(args).output)
