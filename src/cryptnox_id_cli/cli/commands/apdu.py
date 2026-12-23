@@ -6,12 +6,12 @@
 from __future__ import annotations
 
 import json as _json
-from pathlib import Path
 
 import click
 from rich.console import Console
 
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.infiles import read_text
 from cryptnox_id_cli.transport.apdu import APDU
 from cryptnox_id_cli.transport.errors import describe_sw
 from cryptnox_id_cli.util.hexutil import from_hex
@@ -94,10 +94,7 @@ def select(app: AppContext, aid: str) -> None:
 def transcript(app: AppContext, file_: str) -> None:
     """Replay a JSON array of hex command APDUs."""
     app.out.warn(_WARN)
-    # utf-8-sig, not utf-8: PowerShell 5.1's `Set-Content -Encoding utf8` writes a BOM by
-    # default, and json.loads rejects it ("Unexpected UTF-8 BOM"). Decoding as utf-8-sig
-    # strips a BOM when present and is identical to utf-8 when it is not.
-    entries = _json.loads(Path(file_).read_text(encoding="utf-8-sig"))
+    entries = _json.loads(read_text(file_))
     if app.dry_run:
         cmds = [from_hex(e if isinstance(e, str) else str(e.get("apdu", ""))) for e in entries]
         _dry_run(app, [bytes(c) for c in cmds])

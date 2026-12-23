@@ -13,6 +13,7 @@ from rich.console import Console
 from cryptnox_id_cli.applets.piv import keyimport
 from cryptnox_id_cli.applets.piv.admin import PivAdmin
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.infiles import read_file
 from cryptnox_id_cli.crypto import csr as csr_mod
 from cryptnox_id_cli.secrets.resolver import resolve_scp03_keys
 from cryptnox_id_cli.transport.errors import CryptnoxError, InputError, StatusWordError, describe_sw
@@ -34,7 +35,7 @@ from .signing import _resolve_asym_mech, _sign_on_card
 def _load_spki(pubkey_file: str) -> bytes:
     from cryptography.hazmat.primitives import serialization
 
-    raw = Path(pubkey_file).read_bytes()
+    raw = read_file(pubkey_file)
     try:
         pub = serialization.load_pem_public_key(raw)
     except ValueError:
@@ -221,7 +222,7 @@ def perso_import_cert(
     ref = _slot_ref(slot)
     if ref not in SLOT_CERT_OBJECT:
         raise click.BadParameter(f"slot {slot} has no certificate container")
-    raw = Path(cert_file).read_bytes()
+    raw = read_file(cert_file)
     cert = (
         x509.load_pem_x509_certificate(raw)
         if raw.lstrip().startswith(b"-----")

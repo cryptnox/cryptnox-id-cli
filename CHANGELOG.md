@@ -44,6 +44,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ciphertext as its records or failing.
 - `mifare sdm read` reports the URL without the unused end of the file, instead of ending
   the JSON `url` and the printed line with NUL characters.
+- A file a command reads (`--file`, `--in`, `--key`, `--p12`, `--cert`, `--csr`,
+  `--public-key`, `remote key-sheet`) that cannot be read stops the command with an error
+  naming the file, instead of a Python traceback. A file that `apdu transcript` or
+  `piv perso load-config` reads and that is not UTF-8 text is refused the same way. Input
+  piped into `shell` that is not valid text stops the shell with an error; a typed line that
+  is not valid text is reported and the shell goes on.
 
 ## [1.3.0] - 2026-11-26
 

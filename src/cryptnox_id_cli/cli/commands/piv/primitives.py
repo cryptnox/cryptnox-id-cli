@@ -8,7 +8,6 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, NamedTuple
 
 import click
@@ -29,6 +28,7 @@ from cryptnox_id_cli.applets.piv.objects import (
 )
 from cryptnox_id_cli.applets.piv.piv import PivApplet
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.infiles import read_file
 from cryptnox_id_cli.crypto import piv_objects
 from cryptnox_id_cli.secrets.resolver import MGMT_KEY_ENV, resolve_mgmt_key, resolve_secret
 from cryptnox_id_cli.transport.errors import CryptnoxError, StatusWordError, describe_sw
@@ -86,7 +86,7 @@ def _csr_spki(path: str) -> bytes:
     from cryptography import x509
     from cryptography.hazmat.primitives import serialization
 
-    raw = Path(path).read_bytes()
+    raw = read_file(path)
     try:
         req = x509.load_pem_x509_csr(raw)
     except ValueError:

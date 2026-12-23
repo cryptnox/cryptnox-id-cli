@@ -16,6 +16,7 @@ from cryptnox_id_cli.applets.piv import keyimport, verifier
 from cryptnox_id_cli.applets.piv import perso as perso_mod
 from cryptnox_id_cli.applets.piv.admin import PivAdmin
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.infiles import read_file
 from cryptnox_id_cli.crypto import x509util
 from cryptnox_id_cli.secrets.resolver import resolve_scp03_keys, resolve_secret
 from cryptnox_id_cli.transport.errors import CryptnoxError, StatusWordError
@@ -222,7 +223,7 @@ def perso_import_key(
     from cryptography.hazmat.primitives import serialization
 
     ref = _slot_ref(slot)
-    key = _load_private_key_file(app, Path(key_file).read_bytes(), password)
+    key = _load_private_key_file(app, read_file(key_file), password)
     mech = keyimport.mechanism_for_key(key)
     keyimport.validate_slot_mechanism(ref, mech)
     alg_name = pivc.ALGORITHMS[mech]
@@ -386,7 +387,7 @@ def perso_import_p12(
             "(9A/9C/9D/9E). For a bare key use `piv perso import-key`.",
             param_hint="--slot",
         )
-    raw = Path(p12_file).read_bytes()
+    raw = read_file(p12_file)
     key, cert_der, extras = _load_p12_file(app, raw, password)
     mech = keyimport.mechanism_for_key(key)
     keyimport.validate_slot_mechanism(ref, mech)
