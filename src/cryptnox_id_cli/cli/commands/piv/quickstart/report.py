@@ -11,7 +11,7 @@ from cryptnox_id_cli import CLI_NAME
 from cryptnox_id_cli.cli.context import AppContext
 
 from .plan import PlannedStep
-from .steps import _Run
+from .steps import OUTPUT_LABELS, _Run
 
 
 def _show_dry_run(app: AppContext, steps: list[PlannedStep], state_before: str) -> None:
@@ -67,6 +67,7 @@ def _show_result(
         "steps": executed,
         "state_after": state_after,
         "outputs": run.outputs,
+        "unsaved": run.unsaved,
         "next": next_cmds if not failed else [],
     }
 
@@ -84,6 +85,9 @@ def _show_result(
                 note = detail["note"]
             table.add_row(str(e["step"]), mark, str(note))
         c.print(table)
+        for kind, pem in run.unsaved.items():
+            c.print(f"\n  {OUTPUT_LABELS[kind]} (not saved):")
+            c.print(pem.rstrip(), markup=False)
         c.print(f"\n  Card state: {state_before} -> {state_after}")
         if failed:
             c.print(

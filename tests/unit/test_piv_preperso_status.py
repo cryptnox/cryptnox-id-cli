@@ -211,9 +211,6 @@ def test_load_config_dry_run_previews_when_the_piv_applet_does_not_answer(monkey
 
 
 @needs_dev_full
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
-)
 def test_a_profile_that_cannot_be_written_is_an_error():
     result = run(["piv", "perso", "init-config", "--out", DEV_FULL])
     assert result.exit_code == 1, result.output
@@ -221,9 +218,6 @@ def test_a_profile_that_cannot_be_written_is_an_error():
 
 
 @needs_dev_full
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
-)
 def test_a_snapshot_that_cannot_be_written_is_an_error(monkeypatch):
     wire_session(monkeypatch, ResponseAdapter(StatusCard()))
     result = run(["piv", "perso", "export-config", "--out", DEV_FULL])

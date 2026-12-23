@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from cryptnox_id_cli import CLI_NAME
 from cryptnox_id_cli.applets.piv import constants as pivc
@@ -17,6 +16,7 @@ from cryptnox_id_cli.applets.piv import preperso as preperso_mod
 from cryptnox_id_cli.applets.piv import profiles as prof_mod
 from cryptnox_id_cli.applets.piv.admin import PivAdmin
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.outfiles import write_file_or_warn
 from cryptnox_id_cli.crypto import csr as csr_mod
 from cryptnox_id_cli.transport.errors import CryptnoxError, StatusWordError
 from cryptnox_id_cli.transport.pcsc import CardSession
@@ -36,10 +36,13 @@ from ..primitives import (
 )
 from .plan import PlannedStep
 
+#: The files quickstart can write, by their key in its JSON output.
+OUTPUT_LABELS = {"public_key": "Public key", "certificate": "Certificate", "csr": "CSR"}
+
 
 @dataclass
 class _Run:
-    """What the steps of one quickstart run share; ``spki`` and ``outputs`` fill in as it goes."""
+    """What the steps of one quickstart run share; ``spki``, ``outputs`` and ``unsaved`` fill in."""
 
     app: AppContext
     session: CardSession
@@ -60,9 +63,16 @@ class _Run:
     pin: bytes
     puk: bytes | None
     spki: bytes | None = None
-    outputs: dict[str, str | None] = field(
-        default_factory=lambda: {"public_key": None, "certificate": None, "csr": None}
-    )
+    outputs: dict[str, str | None] = field(default_factory=lambda: dict.fromkeys(OUTPUT_LABELS))
+    unsaved: dict[str, str] = field(default_factory=dict)
+
+
+def _save(run: _Run, kind: str, path: str, pem: bytes) -> None:
+    """Write one output; when that fails after the card changed, the result keeps the PEM."""
+    if write_file_or_warn(run.app.out, path, pem, "the PEM is shown in the result instead."):
+        run.outputs[kind] = path
+    else:
+        run.unsaved[kind] = pem.decode()
 
 
 def _step_preperso(run: _Run) -> dict[str, object]:
@@ -127,8 +137,7 @@ def _step_generate_key(run: _Run) -> dict[str, object]:
     )
     fingerprint = hashlib.sha256(run.spki).hexdigest().upper()
     if run.public_out:
-        Path(run.public_out).write_bytes(perso_mod.public_key_pem(public_key))
-        run.outputs["public_key"] = run.public_out
+        _save(run, "public_key", run.public_out, perso_mod.public_key_pem(public_key))
     return {
         "detail": {
             "algorithm": run.alg,
@@ -157,8 +166,7 @@ def _make_csr(run: _Run, spki: bytes) -> dict[str, object]:
     )
     if run.csr_out is None:  # unreachable: csr mode validates --csr-out at parse
         raise RuntimeError("csr mode without --csr-out")
-    Path(run.csr_out).write_bytes(pem)
-    run.outputs["csr"] = run.csr_out
+    _save(run, "csr", run.csr_out, pem)
     return {
         "detail": {
             "mode": "csr",
@@ -195,8 +203,7 @@ def _make_self_signed(run: _Run, spki: bytes) -> dict[str, object]:
     if not resp.ok:
         raise StatusWordError(resp.sw1, resp.sw2, context="IMPORT cert")
     if run.cert_out:
-        Path(run.cert_out).write_bytes(pem)
-        run.outputs["certificate"] = run.cert_out
+        _save(run, "certificate", run.cert_out, pem)
     return {"detail": {"mode": "self-signed", "subject": run.subject, "days": run.days}}
 
 
@@ -275,5 +282,4 @@ def _export_kept_public_key(run: _Run, public_out: str) -> None:
     kept_der = _read_cert_der(_select(run.session), cert_name) if cert_name else None
     if kept_der is not None:
         public_key = x509.load_der_x509_certificate(kept_der).public_key()
-        Path(public_out).write_bytes(perso_mod.public_key_pem(public_key))
-        run.outputs["public_key"] = public_out
+        _save(run, "public_key", public_out, perso_mod.public_key_pem(public_key))

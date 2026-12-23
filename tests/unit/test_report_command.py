@@ -224,9 +224,6 @@ def test_out_names_a_path_with_brackets_as_written(wire, tmp_path):
 
 
 @needs_dev_full
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
-)
 def test_a_report_that_cannot_be_written_is_an_error(wire):
     wire({})
     result = run(["report", "genuine", "--out", DEV_FULL])

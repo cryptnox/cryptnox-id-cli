@@ -275,9 +275,6 @@ def test_public_out_names_a_path_with_brackets_as_written(card, tmp_path):
 
 
 @needs_dev_full
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
-)
 def test_a_public_key_that_cannot_be_written_leaves_the_import_standing(card, tmp_path):
     result = run(["--json", *_import(tmp_path, "--no-smoke-test", "--public-out", DEV_FULL)])
     assert result.exit_code == 0, result.output

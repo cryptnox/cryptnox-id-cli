@@ -5,14 +5,13 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import click
 from rich.console import Console
 from rich.markup import escape
 
 from cryptnox_id_cli import trust
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.outfiles import OutputPath, write_file
 from cryptnox_id_cli.crypto import x509util
 from cryptnox_id_cli.crypto.attestation import verify_attestation_chain
 from cryptnox_id_cli.util.hexutil import to_hex
@@ -25,7 +24,7 @@ ATTESTATION_CERT_OBJECT = {0x9C: "attestation-cert"}
 
 @click.command("export-attestation")
 @click.option("--slot", default="9C", show_default=True, help="Attested slot (9C in v1).")
-@click.option("--out", "out_", type=click.Path(dir_okay=False), help="Write the chain to FILE.")
+@click.option("--out", "out_", type=OutputPath(), help="Write the chain to FILE.")
 @click.option("--der", is_flag=True, help="Write the leaf as DER (no chain) instead of PEM.")
 @click.pass_obj
 def export_attestation(app: AppContext, slot: str, out_: str | None, der: bool) -> None:
@@ -56,7 +55,7 @@ def export_attestation(app: AppContext, slot: str, out_: str | None, der: bool) 
         data = b"".join([x509util.to_pem(leaf_der), *(x509util.to_pem(d) for d in inter_ders)])
     fmt = "DER" if der else "PEM"
     if out_:
-        Path(out_).write_bytes(data)
+        write_file(out_, data)
     payload = {
         "present": True,
         "slot": slot,

@@ -13,17 +13,9 @@ from rich.console import Console
 from cryptnox_id_cli.applets.piv import verifier
 from cryptnox_id_cli.applets.piv.objects import PIV_OBJECTS, object_by_name
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.outfiles import OutputPath, write_file
 
 from .primitives import PIN_INPUT, _select, _verifier_value
-
-
-def _write_private(path: str, data: bytes) -> None:
-    """Write ``data`` readable by the owner only; card objects can hold personal data."""
-    import os
-
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as fh:
-        fh.write(data)
 
 
 @click.group("objects")
@@ -86,7 +78,7 @@ def _transcript_hold(session):
 
 @objects.command("read")
 @click.option("--object", "object_name", required=True, help="Object name, e.g. chuid.")
-@click.option("--out", "out_", type=click.Path(dir_okay=False), help="Write raw bytes to FILE.")
+@click.option("--out", "out_", type=OutputPath(), help="Write raw bytes to FILE.")
 @click.pass_obj
 def objects_read(app: AppContext, object_name: str, out_: str | None) -> None:
     """Read a PIV data object (prints hex, or writes raw bytes with --out).
@@ -125,7 +117,8 @@ def objects_read(app: AppContext, object_name: str, out_: str | None) -> None:
         )
         return
     if out_:
-        _write_private(out_, val)
+        # Data objects can hold personal data.
+        write_file(out_, val, private=True)
     payload = {
         "name": obj.name,
         "present": True,

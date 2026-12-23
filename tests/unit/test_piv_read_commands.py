@@ -208,9 +208,6 @@ def test_dry_run_still_reads_a_public_object(card):
     [["piv", "certs", "export", "--slot", "9C"], ["piv", "objects", "read", "--object", "chuid"]],
     ids=["certs-export", "objects-read"],
 )
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
-)
 def test_an_output_that_cannot_be_written_is_an_error(card, command):
     card()
     result = run([*command, "--out", DEV_FULL])

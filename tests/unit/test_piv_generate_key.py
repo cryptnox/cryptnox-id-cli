@@ -90,9 +90,6 @@ def test_rsa_generate_refused_with_6f00_names_the_cause(card):
 
 
 @needs_dev_full
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
-)
 def test_a_public_key_that_cannot_be_written_is_shown_instead(card):
     piv, scp, _ = card
     result = run(["--json", *_gen("--out", DEV_FULL)])

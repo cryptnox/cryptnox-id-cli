@@ -11,6 +11,8 @@ import pytest
 from _cardfakes import run
 
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.outfiles import write_file
+from cryptnox_id_cli.transport.errors import CryptnoxError
 
 GIVEN_FILE = "<an existing file>"
 SIGNING = ["--slot", "9C", "--subject", "CN=x", "--public-key", GIVEN_FILE]
@@ -65,9 +67,6 @@ def _a_file(tmp_path):
 
 
 @pytest.mark.parametrize(("command", "option", "rest"), OUTPUT_OPTIONS)
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the path is checked only when the file is written"
-)
 def test_every_output_file_is_checked_before_the_command_runs(
     no_card, tmp_path, command, option, rest
 ):
@@ -90,9 +89,6 @@ def test_every_output_file_is_checked_before_the_command_runs(
         pytest.param(lambda tmp: "", "The path is empty", id="empty"),
     ],
 )
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the path is checked only when the file is written"
-)
 def test_an_output_file_that_cannot_be_written_is_refused(tmp_path, path_in, message):
     result = run([*GENERATE_CHUID_OUT, str(path_in(tmp_path))])
     assert result.exit_code == 2, result.output
@@ -100,9 +96,6 @@ def test_an_output_file_that_cannot_be_written_is_refused(tmp_path, path_in, mes
 
 
 @needs_posix_user
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the path is checked only when the file is written"
-)
 def test_a_read_only_output_file_is_refused(tmp_path):
     out = tmp_path / "o.bin"
     out.write_bytes(b"kept")
@@ -114,9 +107,6 @@ def test_a_read_only_output_file_is_refused(tmp_path):
 
 
 @needs_posix_user
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the path is checked only when the file is written"
-)
 def test_an_output_file_in_a_read_only_directory_is_refused(tmp_path):
     folder = tmp_path / "ro"
     folder.mkdir()
@@ -133,3 +123,22 @@ def test_a_directory_is_refused_as_an_output_file(tmp_path):
     result = run([*GENERATE_CHUID_OUT, str(tmp_path)])
     assert result.exit_code == 2, result.output
     assert "is a directory" in result.output
+
+
+def test_write_file_names_the_file_it_could_not_write(tmp_path):
+    out = tmp_path / "missing" / "o.bin"
+    with pytest.raises(CryptnoxError, match=r"could not write .*o\.bin: No such file"):
+        write_file(str(out), b"x")
+
+
+def test_an_exclusive_write_never_replaces_a_file(tmp_path):
+    out = tmp_path / "o.bin"
+    out.write_bytes(b"kept")
+    with pytest.raises(CryptnoxError, match="File exists"):
+        write_file(str(out), b"new", exclusive=True)
+    assert out.read_bytes() == b"kept"
+
+
+def test_text_that_utf8_cannot_encode_is_a_clear_error(tmp_path):
+    with pytest.raises(CryptnoxError, match="could not write"):
+        write_file(str(tmp_path / "o.txt"), "caf\udce9")

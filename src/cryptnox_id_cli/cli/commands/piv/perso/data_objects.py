@@ -14,6 +14,7 @@ from cryptnox_id_cli.applets.piv import perso as perso_mod
 from cryptnox_id_cli.applets.piv.admin import PivAdmin
 from cryptnox_id_cli.applets.piv.objects import object_by_name
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.outfiles import OutputPath, write_file
 from cryptnox_id_cli.crypto import piv_objects
 from cryptnox_id_cli.secrets.resolver import resolve_scp03_keys
 from cryptnox_id_cli.transport.errors import describe_sw
@@ -26,7 +27,7 @@ from ..primitives import (
 
 def _emit_object(app: AppContext, name: str, data: bytes, out_: str | None) -> None:
     if out_:
-        Path(out_).write_bytes(data)
+        write_file(out_, data)
     app.out.result(
         {
             "object": name,
@@ -43,7 +44,7 @@ def _emit_object(app: AppContext, name: str, data: bytes, out_: str | None) -> N
 
 
 @click.command("generate-chuid")
-@click.option("--out", "out_", type=click.Path(dir_okay=False), help="Write object bytes to FILE.")
+@click.option("--out", "out_", type=OutputPath(), help="Write object bytes to FILE.")
 @click.pass_obj
 def perso_generate_chuid(app: AppContext, out_: str | None) -> None:
     """Generate a minimal CHUID object (unsigned, dev/test)."""
@@ -51,7 +52,7 @@ def perso_generate_chuid(app: AppContext, out_: str | None) -> None:
 
 
 @click.command("generate-ccc")
-@click.option("--out", "out_", type=click.Path(dir_okay=False), help="Write object bytes to FILE.")
+@click.option("--out", "out_", type=OutputPath(), help="Write object bytes to FILE.")
 @click.pass_obj
 def perso_generate_ccc(app: AppContext, out_: str | None) -> None:
     """Generate a minimal Card Capability Container object (dev/test)."""
@@ -59,7 +60,7 @@ def perso_generate_ccc(app: AppContext, out_: str | None) -> None:
 
 
 @click.command("generate-discovery")
-@click.option("--out", "out_", type=click.Path(dir_okay=False), help="Write object bytes to FILE.")
+@click.option("--out", "out_", type=OutputPath(), help="Write object bytes to FILE.")
 @click.pass_obj
 def perso_generate_discovery(app: AppContext, out_: str | None) -> None:
     """Generate the Discovery object (7E)."""

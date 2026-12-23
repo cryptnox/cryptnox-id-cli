@@ -606,9 +606,6 @@ def test_contactless_reader_is_warned_about_before_connecting(wired, pki, monkey
 # --------------------------------------------------------------------------- #
 # --out: checked before an operation is spent, and a failed write loses nothing #
 # --------------------------------------------------------------------------- #
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="remote attest checks --out inside the command"
-)
 def test_an_unwritable_out_path_is_refused_before_anything_is_sent(wired, pki, tmp_path):
     wired["arm"]([ok_result(pki)])
     out = tmp_path / "no" / "such" / "dir" / "attestation.pem"
@@ -619,9 +616,6 @@ def test_an_unwritable_out_path_is_refused_before_anything_is_sent(wired, pki, t
 
 
 @needs_dev_full
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="remote attest words its own write warning"
-)
 def test_a_write_that_fails_after_the_operation_keeps_the_certificate(finalized, pki):
     finalized["after"].update(_piv_exchanges(None))
     finalized["arm"]([_not_stored(pki)])

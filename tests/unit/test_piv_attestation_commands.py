@@ -210,9 +210,6 @@ def test_export_attestation_names_a_path_with_brackets_as_written(pki, card, tmp
 
 
 @needs_dev_full
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
-)
 def test_an_attestation_that_cannot_be_written_is_an_error(card, pki):
     card(_der(pki["leaf"]))
     result = run(["piv", "export-attestation", "--out", DEV_FULL])

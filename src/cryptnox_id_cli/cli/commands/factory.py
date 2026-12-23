@@ -31,6 +31,7 @@ from cryptnox_id_cli.cli.commands.info import _read_cplc
 from cryptnox_id_cli.cli.commands.piv.admin import _key_encryption_key, _open_domain_channel
 from cryptnox_id_cli.cli.commands.piv.perso import preperso_moved
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.outfiles import OutputPath, write_file
 from cryptnox_id_cli.secrets.resolver import (
     CARD_MANAGER_KEY_ENVS,
     DEFAULT_GP_KEY,
@@ -153,10 +154,7 @@ def card_status(app: AppContext, default_keys: bool) -> None:
 
 
 def _write_key_file(path: str, record: dict[str, object]) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(record, fh, indent=2)
-        fh.write("\n")
+    write_file(path, json.dumps(record, indent=2) + "\n", private=True, exclusive=True)
 
 
 def _fuse_failed(steps: list[dict[str, object]], what: str, sw_hex: str) -> CryptnoxError:
@@ -182,7 +180,7 @@ def _fuse_failed(steps: list[dict[str, object]], what: str, sw_hex: str) -> Cryp
 @click.option(
     "--out",
     "out_",
-    type=click.Path(dir_okay=False),
+    type=OutputPath(),
     help="Write the new card-manager keys to FILE (created with mode 0600, never "
     "overwritten) before anything on the card changes.",
 )

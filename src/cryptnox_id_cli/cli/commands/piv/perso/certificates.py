@@ -13,6 +13,7 @@ from rich.console import Console
 from cryptnox_id_cli.applets.piv import keyimport
 from cryptnox_id_cli.applets.piv.admin import PivAdmin
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.outfiles import OutputPath, write_file
 from cryptnox_id_cli.crypto import csr as csr_mod
 from cryptnox_id_cli.secrets.resolver import resolve_scp03_keys
 from cryptnox_id_cli.transport.errors import CryptnoxError, InputError, StatusWordError, describe_sw
@@ -55,7 +56,7 @@ def _load_spki(pubkey_file: str) -> bytes:
 )
 @click.option("--algorithm", default="ECCP256", show_default=True)
 @click.option("--pin", "pin_value", help="(discouraged) PIN on the CLI; prefer prompt/env.")
-@click.option("--out", "out_", type=click.Path(dir_okay=False))
+@click.option("--out", "out_", type=OutputPath())
 @click.pass_obj
 def perso_generate_csr(
     app: AppContext,
@@ -74,7 +75,7 @@ def perso_generate_csr(
         app, ref, mech, pin_value, lambda s: csr_mod.build_csr(subject, spki, mech, s)
     )
     if out_:
-        Path(out_).write_bytes(pem)
+        write_file(out_, pem)
     app.out.result(
         {"slot": slot, "subject": subject, "out": out_, "csr_pem": None if out_ else pem.decode()},
         lambda c: c.print(
@@ -92,7 +93,7 @@ def perso_generate_csr(
 @click.option("--algorithm", default="ECCP256", show_default=True)
 @click.option("--days", default=365, show_default=True, type=int)
 @click.option("--pin", "pin_value", help="(discouraged) PIN on the CLI; prefer prompt/env.")
-@click.option("--out", "out_", type=click.Path(dir_okay=False))
+@click.option("--out", "out_", type=OutputPath())
 @click.pass_obj
 def perso_self_sign_cert(
     app: AppContext,
@@ -131,7 +132,7 @@ def perso_self_sign_cert(
         ),
     )
     if out_:
-        Path(out_).write_bytes(pem)
+        write_file(out_, pem)
     app.out.result(
         {"slot": slot, "subject": subject, "out": out_, "cert_pem": None if out_ else pem.decode()},
         lambda c: c.print(

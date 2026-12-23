@@ -5,8 +5,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import click
 from rich.console import Console
 
@@ -19,6 +17,7 @@ from cryptnox_id_cli.applets.piv import preperso as preperso_mod
 from cryptnox_id_cli.applets.piv import profiles as prof_mod
 from cryptnox_id_cli.applets.piv.admin import PivAdmin
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.outfiles import OutputPath, write_file_or_warn
 from cryptnox_id_cli.secrets.resolver import resolve_scp03_keys
 from cryptnox_id_cli.transport.errors import CryptnoxError
 
@@ -53,9 +52,7 @@ from .signing import _resolve_asym_mech
     "the same published value for the PIV management key (9B) if the card needs it "
     "(fine for dev/eval, never for deployment).",
 )
-@click.option(
-    "--out", "out_", type=click.Path(dir_okay=False), help="Write public-key PEM to FILE."
-)
+@click.option("--out", "out_", type=OutputPath(), help="Write public-key PEM to FILE.")
 @click.option(
     "--create-key-object",
     is_flag=True,
@@ -129,8 +126,10 @@ def perso_generate_key(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
     )
     fingerprint = hashlib.sha256(der).hexdigest().upper()
-    if out_:
-        Path(out_).write_bytes(pem)
+    if out_ and not write_file_or_warn(
+        app.out, out_, pem, "the PEM is shown in the result instead."
+    ):
+        out_ = None
     payload = {
         "slot": slot,
         "algorithm": alg,

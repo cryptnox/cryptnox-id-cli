@@ -544,9 +544,6 @@ def test_sdm_setup_warns_about_nothing_when_a_failed_step_changed_nothing(monkey
 
 
 @needs_dev_full
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
-)
 def test_a_read_that_cannot_be_written_is_an_error(monkeypatch):
     _wire(monkeypatch, bytes(16), FullCard, answers={PLAIN_READ: (FILE_DATA, 0x91, 0x00)})
     result = run([*READ, "--out", DEV_FULL])

@@ -409,9 +409,6 @@ def test_bad_options_are_refused_before_the_card(plain_scp03_card, extra, messag
     ],
     ids=["public-out", "cert-out", "csr-out"],
 )
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
-)
 def test_an_output_that_cannot_be_written_stays_in_the_result(card, extra, kind):
     result = run(["--json", *_qs(*extra)])
     assert result.exit_code == 0, result.output
@@ -423,9 +420,6 @@ def test_an_output_that_cannot_be_written_stays_in_the_result(card, extra, kind)
 
 
 @needs_dev_full
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
-)
 def test_a_csr_that_cannot_be_written_is_printed(card):
     result = run(_qs("--cert-mode", "csr", "--csr-out", DEV_FULL))
     assert result.exit_code == 0, result.output
@@ -434,9 +428,6 @@ def test_a_csr_that_cannot_be_written_is_printed(card):
 
 
 @needs_dev_full
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
-)
 def test_a_kept_keys_public_key_that_cannot_be_written_stays_in_the_result(monkeypatch, apt):
     monkeypatch.setenv("CRYPTNOX_PIV_PIN", "123456")
     piv = PivResponder(
@@ -456,9 +447,6 @@ def test_a_kept_keys_public_key_that_cannot_be_written_stays_in_the_result(monke
 
 
 @needs_dev_full
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the write's OS error ends in a traceback"
-)
 def test_a_new_keys_unsaved_public_key_is_not_written_again(card, monkeypatch):
     exported = []
     monkeypatch.setattr(qs_cmd, "_export_kept_public_key", lambda run, path: exported.append(path))

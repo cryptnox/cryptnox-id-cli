@@ -48,6 +48,7 @@ from cryptnox_id_cli.applets.mifare.ev2 import (
     sdm_file_read_mac,
 )
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.outfiles import OutputPath, write_file
 from cryptnox_id_cli.transport.errors import CryptnoxError
 from cryptnox_id_cli.util.hexutil import from_hex
 
@@ -545,7 +546,7 @@ def write(
 @click.option("--file-id", required=True, type=str, help="File number, hex.")
 @click.option("--offset", default=0, show_default=True, type=int)
 @click.option("--length", default=0, show_default=True, type=int, help="0 = whole file.")
-@click.option("--out", "out_", type=click.Path(dir_okay=False), help="Write bytes to FILE.")
+@click.option("--out", "out_", type=OutputPath(), help="Write bytes to FILE.")
 @click.option("--full", is_flag=True, help="CommMode.FULL (decrypt); needs a key and --length.")
 @click.option("--key-no", default=0, show_default=True, type=int)
 @click.option(
@@ -589,7 +590,7 @@ def read(
         else:
             data = dtx.read_data_plain(file_no, offset, length)
     if out_:
-        Path(out_).write_bytes(data)
+        write_file(out_, data)
     # Parity with `piv objects read`: pass read-back bytes through the redactor so a
     # registered secret never echoes to stdout/JSON (file content is otherwise non-secret).
     shown_hex = None if out_ else app.redactor.mask(data.hex().upper())
