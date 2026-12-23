@@ -11,6 +11,7 @@ from cryptnox_id_cli.applets.piv import keyimport
 from cryptnox_id_cli.applets.piv import profiles as prof_mod
 from cryptnox_id_cli.applets.piv.admin import PivAdmin
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.outfiles import OutputPath
 from cryptnox_id_cli.secrets.resolver import resolve_scp03_keys
 from cryptnox_id_cli.transport.errors import CryptnoxError
 from cryptnox_id_cli.transport.pcsc import CardSession
@@ -64,17 +65,15 @@ def _state_after(session: CardSession, ref: int, mech: int) -> str:
 )
 @click.option(
     "--csr-out",
-    type=click.Path(dir_okay=False),
+    type=OutputPath(),
     help="Where to write the CSR (required with --cert-mode csr).",
 )
 @click.option(
     "--cert-out",
-    type=click.Path(dir_okay=False),
+    type=OutputPath(),
     help="Also write the self-signed certificate PEM to FILE.",
 )
-@click.option(
-    "--public-out", type=click.Path(dir_okay=False), help="Also write the public-key PEM to FILE."
-)
+@click.option("--public-out", type=OutputPath(), help="Also write the public-key PEM to FILE.")
 @click.option(
     "--include-preperso",
     is_flag=True,
@@ -166,7 +165,7 @@ def quickstart(
             puk=puk,
         )
         executed, failed = _run_steps(run, steps)
-        if public_out and run.outputs["public_key"] is None and not failed:
+        if public_out and run.spki is None and not failed:
             _export_kept_public_key(run, public_out)
         state_after = _state_after(session, ref, mech)
 

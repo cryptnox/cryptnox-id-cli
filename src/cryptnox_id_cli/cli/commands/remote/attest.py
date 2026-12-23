@@ -11,16 +11,15 @@ the report.
 
 from __future__ import annotations
 
-import os
 import sys
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import click
 from rich.console import Console
 from rich.markup import escape
 
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.outfiles import OutputPath, write_file_or_warn
 from cryptnox_id_cli.remote import attest_verify as av
 from cryptnox_id_cli.transport.errors import CryptnoxError
 
@@ -48,16 +47,6 @@ def parse_slot(value: str) -> int:
             "slot must be 9A, 9C, 9D, 9E or a retired slot 82 to 95", param_hint="--slot"
         )
     return slot
-
-
-def check_out_path(path: str) -> None:
-    """Refuse a --out the run could not write before an operation is spent on the card."""
-    target = Path(path)
-    parent = target.parent if str(target.parent) else Path(".")
-    if not parent.is_dir() or not os.access(parent, os.W_OK):
-        raise CryptnoxError(f"--out {path}: the directory does not exist or is not writable")
-    if target.exists() and not os.access(target, os.W_OK):
-        raise CryptnoxError(f"--out {path} is not writable")
 
 
 def verdict(verification: av.AttestVerification | None) -> bool | None:
@@ -149,15 +138,13 @@ def _verify(
             leaf_der, slot=slot_ref, cplc_uid=cplc_uid, on_card_der=container_after
         )
         outcome.identifiers = av.check_reported_identifiers(result, leaf_der)
-        if out_:
-            try:
-                Path(out_).write_bytes(pem.encode("utf-8"))
-                outcome.written_to = out_
-            except OSError as exc:
-                app.out.warn(
-                    f"the certificate could not be written to {out_} ({exc}); it is in the "
-                    "result below and, without --json, printed in full."
-                )
+        if out_ and write_file_or_warn(
+            app.out,
+            out_,
+            pem.encode("utf-8"),
+            "the certificate is in the result below and, without --json, printed in full.",
+        ):
+            outcome.written_to = out_
     # A finalized applet without an attestation container: the certificate exists only in
     # the service's answer, so it must not scroll away.
     outcome.not_stored = result.get("attestation_stored") is False and bool(outcome.pem)
@@ -268,7 +255,7 @@ def _warn_key_origin(app: AppContext, key_authenticated: object) -> None:
     type=click.Choice(ATTEST_ALGORITHMS, case_sensitive=False),
     help="Key algorithm.",
 )
-@click.option("--out", "out_", type=click.Path(dir_okay=False), help="Write the leaf PEM here.")
+@click.option("--out", "out_", type=OutputPath(), help="Write the leaf PEM here.")
 @click.pass_context
 def attest(ctx: click.Context, slot: str, algorithm: str, out_: str | None) -> None:
     """Generate a key on the card through the service and receive its attestation.
@@ -288,8 +275,6 @@ def attest(ctx: click.Context, slot: str, algorithm: str, out_: str | None) -> N
     slot_hex = f"{slot_ref:02X}"
     url, _production = endpoint(op)
     params: dict[str, object] = {"slot": slot_hex, "algorithm": algorithm.upper()}
-    if out_:
-        check_out_path(out_)
 
     card = open_card(app)
     try:

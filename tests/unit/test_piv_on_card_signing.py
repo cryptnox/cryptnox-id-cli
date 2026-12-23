@@ -11,7 +11,15 @@ import datetime
 import json
 
 import pytest
-from _cardfakes import ResponseAdapter, run, run_both_modes, wire_session
+from _cardfakes import (
+    DEV_FULL,
+    DEV_FULL_ERROR,
+    ResponseAdapter,
+    needs_dev_full,
+    run,
+    run_both_modes,
+    wire_session,
+)
 from _piv_card import PivResponder, UnwrappingScp03Card
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -167,3 +175,20 @@ def test_generated_objects_go_to_stdout_or_a_file(tmp_path, command, name, build
     payload = json.loads(as_json.stdout)
     assert payload["hex"] is None and payload["length"] == len(out.read_bytes())
     assert f"{name} ({payload['length']} bytes) -> {out}" in " ".join(human.output.split())
+
+
+@needs_dev_full
+@pytest.mark.parametrize("command", ["generate-csr", "self-sign-cert"])
+def test_a_signed_output_that_cannot_be_written_is_an_error(signer, command):
+    _, _, pub = signer()
+    result = run(_signing_args(command, pub, "--out", DEV_FULL))
+    assert result.exit_code == 1, result.output
+    assert f"error: {DEV_FULL_ERROR}" in result.output
+
+
+@needs_dev_full
+@pytest.mark.parametrize("command", ["generate-chuid", "generate-ccc", "generate-discovery"])
+def test_a_generated_object_that_cannot_be_written_is_an_error(command):
+    result = run(["piv", "perso", command, "--out", DEV_FULL])
+    assert result.exit_code == 1, result.output
+    assert f"error: {DEV_FULL_ERROR}" in result.output

@@ -13,7 +13,6 @@ from __future__ import annotations
 import contextlib
 import datetime
 import json
-from pathlib import Path
 
 import click
 from rich.console import Console
@@ -24,6 +23,7 @@ from cryptnox_id_cli.applets.fido.ctap import Ctap2Client, describe_get_info
 from cryptnox_id_cli.applets.mifare.desfire import DesfireNotSelectedError, DesfireTransport
 from cryptnox_id_cli.cli.commands.info import _read_cplc
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.outfiles import OutputPath, write_file
 from cryptnox_id_cli.state import StateDetector
 from cryptnox_id_cli.state.model import CardState, GenuinenessState
 from cryptnox_id_cli.transport.elevation import FIDO_WINDOWS_MESSAGE
@@ -135,7 +135,7 @@ def _fido_section(app: AppContext) -> dict[str, object]:
 def _emit(app: AppContext, payload: dict[str, object], out: str | None) -> None:
     text = json.dumps(payload, indent=2, default=str)
     if out:
-        Path(out).write_text(text + "\n", encoding="utf-8")
+        write_file(out, text + "\n")
 
     def human(c: Console) -> None:
         if out:
@@ -147,9 +147,9 @@ def _emit(app: AppContext, payload: dict[str, object], out: str | None) -> None:
 
 
 def _out_option(fn):
-    return click.option(
-        "--out", "out_", type=click.Path(dir_okay=False), help="Write the JSON report to FILE."
-    )(fn)
+    return click.option("--out", "out_", type=OutputPath(), help="Write the JSON report to FILE.")(
+        fn
+    )
 
 
 @command.command("card")

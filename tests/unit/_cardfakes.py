@@ -23,9 +23,11 @@ underscore keeps it out of collection.
 from __future__ import annotations
 
 import datetime
+import os
 import sys
 from collections.abc import Iterable, Sequence
 
+import pytest
 from click.testing import CliRunner
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -174,6 +176,12 @@ def run_both_modes(args: Sequence[str], **kwargs):
     invocation is usually the cheapest coverage in any wave.
     """
     return run(["--json", *args], **kwargs), run(list(args), **kwargs)
+
+
+#: A device that opens for writing but takes no data: every write to it fails with ENOSPC.
+DEV_FULL = "/dev/full"
+DEV_FULL_ERROR = f"could not write {DEV_FULL}: No space left on device"
+needs_dev_full = pytest.mark.skipif(not os.path.exists(DEV_FULL), reason="needs /dev/full")
 
 
 def accept_any_pin(monkeypatch) -> None:

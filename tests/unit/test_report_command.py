@@ -8,7 +8,15 @@ from __future__ import annotations
 import json
 
 import pytest
-from _cardfakes import run_both_modes, self_signed_der, wire_session
+from _cardfakes import (
+    DEV_FULL,
+    DEV_FULL_ERROR,
+    needs_dev_full,
+    run,
+    run_both_modes,
+    self_signed_der,
+    wire_session,
+)
 
 READER = "ACS ACR39U ICC Reader 0"
 ATR = "3BD518FF8191FE1FC38073C821100A"
@@ -213,3 +221,11 @@ def test_out_names_a_path_with_brackets_as_written(wire, tmp_path):
 
     assert out.exists()
     assert f"Report written to {out}" in " ".join(human.split())
+
+
+@needs_dev_full
+def test_a_report_that_cannot_be_written_is_an_error(wire):
+    wire({})
+    result = run(["report", "genuine", "--out", DEV_FULL])
+    assert result.exit_code == 1, result.output
+    assert f"error: {DEV_FULL_ERROR}" in result.output

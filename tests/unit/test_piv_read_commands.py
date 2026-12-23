@@ -6,9 +6,18 @@
 from __future__ import annotations
 
 import json
+import stat
 
 import pytest
-from _cardfakes import run, run_both_modes, self_signed_der, wire_session
+from _cardfakes import (
+    DEV_FULL,
+    DEV_FULL_ERROR,
+    needs_dev_full,
+    run,
+    run_both_modes,
+    self_signed_der,
+    wire_session,
+)
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 
@@ -191,3 +200,24 @@ def test_dry_run_still_reads_a_public_object(card):
     result = run(["--dry-run", "piv", "objects", "read", "--object", "chuid"])
     assert result.exit_code == 0, result.output
     assert CHUID.hex().upper() in result.output
+
+
+@needs_dev_full
+@pytest.mark.parametrize(
+    "command",
+    [["piv", "certs", "export", "--slot", "9C"], ["piv", "objects", "read", "--object", "chuid"]],
+    ids=["certs-export", "objects-read"],
+)
+def test_an_output_that_cannot_be_written_is_an_error(card, command):
+    card()
+    result = run([*command, "--out", DEV_FULL])
+    assert result.exit_code == 1, result.output
+    assert f"error: {DEV_FULL_ERROR}" in result.output
+
+
+def test_objects_read_out_creates_a_file_only_its_owner_can_read(card, tmp_path):
+    card()
+    out = tmp_path / "chuid.bin"
+    result = run(["piv", "objects", "read", "--object", "chuid", "--out", str(out)])
+    assert result.exit_code == 0, result.output
+    assert stat.S_IMODE(out.stat().st_mode) == 0o600

@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already in use, or an application that lets anyone create files while its key settings
   cannot change. SDM files set up with 1.3.0 stay writable by anyone; delete the application
   and set it up again.
+- `remote attest --out` naming a directory that does not exist or cannot be written is a
+  usage error with exit code 2 and no JSON error object, instead of exit code 1.
+- `piv quickstart` JSON output carries `unsaved`: the PEM of each file it could not write.
 
 ### Fixed
 
@@ -44,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ciphertext as its records or failing.
 - `mifare sdm read` reports the URL without the unused end of the file, instead of ending
   the JSON `url` and the printed line with NUL characters.
+- A file to write given to `--out`, `--public-out`, `--csr-out` or `--cert-out` is checked
+  when the command line is read: a missing or read-only directory, a read-only file or an
+  invalid name stops the command with a usage error before anything runs, instead of a
+  Python traceback, which for `piv perso generate-key`, `piv perso import-key` and
+  `piv quickstart` came after the card was changed. A write that still fails, such as on a
+  full disk, is an error, or a warning once the card was changed.
 
 ## [1.3.0] - 2026-11-26
 

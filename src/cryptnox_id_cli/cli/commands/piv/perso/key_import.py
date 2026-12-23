@@ -16,6 +16,7 @@ from cryptnox_id_cli.applets.piv import keyimport, verifier
 from cryptnox_id_cli.applets.piv import perso as perso_mod
 from cryptnox_id_cli.applets.piv.admin import PivAdmin
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.outfiles import OutputPath, write_file_or_warn
 from cryptnox_id_cli.crypto import x509util
 from cryptnox_id_cli.secrets.resolver import resolve_scp03_keys, resolve_secret
 from cryptnox_id_cli.transport.errors import CryptnoxError, StatusWordError
@@ -189,7 +190,7 @@ def _post_import_smoke(
 @click.option(
     "--public-out",
     "public_out",
-    type=click.Path(dir_okay=False),
+    type=OutputPath(),
     help="Write the derived public-key PEM to FILE.",
 )
 @click.option("--pin", "pin_value", help="(discouraged) PIN for the post-import signing check.")
@@ -289,8 +290,10 @@ def perso_import_key(
     pem = key.public_key().public_bytes(
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
     )
-    if public_out:
-        Path(public_out).write_bytes(pem)
+    if public_out and not write_file_or_warn(
+        app.out, public_out, pem, "the --key file holds the same public key."
+    ):
+        public_out = None
     payload = {
         "slot": slot,
         "algorithm": alg_name,

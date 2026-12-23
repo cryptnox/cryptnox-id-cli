@@ -9,7 +9,15 @@ import json
 import os
 
 import pytest
-from _cardfakes import ResponseAdapter, run, run_both_modes, wire_session
+from _cardfakes import (
+    DEV_FULL,
+    DEV_FULL_ERROR,
+    ResponseAdapter,
+    needs_dev_full,
+    run,
+    run_both_modes,
+    wire_session,
+)
 from _piv_card import PivResponder, UnwrappingScp03Card
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
@@ -264,3 +272,12 @@ def test_public_out_names_a_path_with_brackets_as_written(card, tmp_path):
     assert result.exit_code == 0, result.output
     assert pub.exists()
     assert f"Public key PEM -> {pub}" in " ".join(result.output.split())
+
+
+@needs_dev_full
+def test_a_public_key_that_cannot_be_written_leaves_the_import_standing(card, tmp_path):
+    result = run(["--json", *_import(tmp_path, "--no-smoke-test", "--public-out", DEV_FULL)])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["public_out"] is None
+    assert DEV_FULL_ERROR in result.stderr
+    assert "the --key file holds the same public key" in result.stderr

@@ -27,6 +27,7 @@ from cryptnox_id_cli.applets.piv.ssd import (
     describe_security_domain,
 )
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.outfiles import OutputPath, write_file
 from cryptnox_id_cli.secrets.resolver import (
     resolve_mgmt_key,
     resolve_scp03_keys,
@@ -196,12 +197,12 @@ def inspect_defaults(app: AppContext) -> None:
 
 @click.command("init-config")
 @click.option("--profile", "profile_name", default="cryptnox-default", show_default=True)
-@click.option("--out", "out_", required=True, type=click.Path(dir_okay=False))
+@click.option("--out", "out_", required=True, type=OutputPath())
 @click.pass_obj
 def init_config(app: AppContext, profile_name: str, out_: str) -> None:
     """Write a built-in profile to a YAML file you can edit and load."""
     profile = prof_mod.builtin(profile_name)
-    Path(out_).write_text(profile.to_yaml(), encoding="utf-8")
+    write_file(out_, profile.to_yaml())
     app.out.result(
         {"profile": profile.name, "out": out_},
         lambda con: con.print(f"[green]Wrote profile '{profile.name}' to {out_}[/green]"),
@@ -209,7 +210,7 @@ def init_config(app: AppContext, profile_name: str, out_: str) -> None:
 
 
 @click.command("export-config")
-@click.option("--out", "out_", required=True, type=click.Path(dir_okay=False))
+@click.option("--out", "out_", required=True, type=OutputPath())
 @click.pass_obj
 def export_config(app: AppContext, out_: str) -> None:
     """Export an observed (read-only) snapshot of the card state. Not a loadable profile."""
@@ -222,7 +223,7 @@ def export_config(app: AppContext, out_: str) -> None:
         "pin": st.piv_pin.to_dict() if st.piv_pin else None,
         "puk": st.piv_puk.to_dict() if st.piv_puk else None,
     }
-    Path(out_).write_text(yaml.safe_dump(snapshot, sort_keys=False), encoding="utf-8")
+    write_file(out_, yaml.safe_dump(snapshot, sort_keys=False))
     app.out.result(
         {"out": out_, **snapshot},
         lambda con: con.print(f"[green]Wrote observed state snapshot to {out_}[/green]"),

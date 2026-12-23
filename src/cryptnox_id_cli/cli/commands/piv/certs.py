@@ -5,13 +5,12 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import click
 from rich.console import Console
 from rich.markup import escape
 
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.outfiles import OutputPath, write_file
 from cryptnox_id_cli.crypto import x509util
 
 from .primitives import SLOT_CERT_OBJECT, _read_cert_der, _select, _slot_ref
@@ -65,7 +64,7 @@ def certs_list(app: AppContext) -> None:
 
 @certs.command("export")
 @click.option("--slot", required=True, help="Slot hex, e.g. 9A.")
-@click.option("--out", "out_", required=True, type=click.Path(dir_okay=False))
+@click.option("--out", "out_", required=True, type=OutputPath())
 @click.option("--der", is_flag=True, help="Write DER instead of PEM.")
 @click.pass_obj
 def certs_export(app: AppContext, slot: str, out_: str, der: bool) -> None:
@@ -83,7 +82,7 @@ def certs_export(app: AppContext, slot: str, out_: str, der: bool) -> None:
         )
         return
     data = cert_der if der else x509util.to_pem(cert_der)
-    Path(out_).write_bytes(data)
+    write_file(out_, data)
     fmt = "DER" if der else "PEM"
     app.out.result(
         {"present": True, "slot": slot, "out": out_, "format": fmt},

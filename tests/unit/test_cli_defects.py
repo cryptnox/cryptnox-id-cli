@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import stat
-
 import pytest
 from _cardfakes import accept_any_pin, run
 
@@ -104,15 +101,6 @@ def test_load_spki_takes_der_and_refuses_junk(tmp_path):
 def test_cplc_serial_with_short_and_long_form_length(raw, serial):
     body = info_cmd._cplc_body(bytes.fromhex(raw))
     assert body[12:16].hex().upper() == serial
-
-
-def test_objects_read_out_is_private(tmp_path):
-    from cryptnox_id_cli.cli.commands.piv import objects as piv_cmd
-
-    path = tmp_path / "obj.bin"
-    piv_cmd._write_private(str(path), b"data")
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
-    assert path.read_bytes() == b"data"
 
 
 def test_the_public_zero_key_is_not_redacted(monkeypatch):
