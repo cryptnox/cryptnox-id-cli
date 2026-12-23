@@ -12,6 +12,9 @@ import sys
 import pytest
 from _cardfakes import needs_posix_user, run, self_signed_der
 
+from cryptnox_id_cli.cli.infiles import read_file, read_text
+from cryptnox_id_cli.transport.errors import CryptnoxError, InputError
+
 GIVEN_CERT = "<a certificate file>"
 SIGNING = ["--slot", "9C", "--subject", "CN=x"]
 MIFARE = ["--aid", "010203", "--file-id", "01"]
@@ -44,11 +47,6 @@ INPUT_OPTIONS = [
 
 @needs_socket_files
 @pytest.mark.parametrize(("command", "option", "rest"), INPUT_OPTIONS)
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="an input file that cannot be read ends in a traceback",
-)
 def test_every_input_file_that_cannot_be_read_stops_the_command(
     no_card, tmp_path, command, option, rest
 ):
@@ -64,11 +62,6 @@ def test_every_input_file_that_cannot_be_read_stops_the_command(
 
 
 @needs_posix_user
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="an input file that cannot be read ends in a traceback",
-)
 def test_an_input_file_the_access_check_lets_through_is_still_refused(
     no_card, tmp_path, monkeypatch
 ):
@@ -88,12 +81,28 @@ def test_an_input_file_the_access_check_lets_through_is_still_refused(
         pytest.param(["piv", "perso", "load-config"], id="piv perso load-config --file"),
     ],
 )
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="text that is not UTF-8 ends in a traceback"
-)
 def test_text_that_is_not_utf8_is_an_input_error(no_card, tmp_path, command):
     utf16 = tmp_path / "utf16.txt"
     utf16.write_bytes(UTF16)
     result = run([*command, "--file", str(utf16)])
     assert result.exit_code == 2, result.output
     assert f"error: could not read {utf16}: it is not UTF-8 text" in result.output
+
+
+def test_read_file_names_the_file_it_could_not_read(tmp_path):
+    missing = tmp_path / "missing.bin"
+    with pytest.raises(CryptnoxError, match=r"could not read .*missing\.bin: No such file"):
+        read_file(str(missing))
+
+
+def test_read_text_drops_a_byte_order_mark_and_keeps_universal_line_ends(tmp_path):
+    text = tmp_path / "t.txt"
+    text.write_bytes("\ufeffcaf\u00e9\r\nnext\n".encode())
+    assert read_text(str(text)) == "caf\u00e9\nnext\n"
+
+
+def test_read_text_refuses_text_that_is_not_utf8(tmp_path):
+    text = tmp_path / "t.txt"
+    text.write_bytes(UTF16)
+    with pytest.raises(InputError, match="it is not UTF-8 text"):
+        read_text(str(text))

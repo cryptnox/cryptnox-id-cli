@@ -14,6 +14,7 @@ from cryptnox_id_cli.applets.piv import perso as perso_mod
 from cryptnox_id_cli.applets.piv.admin import PivAdmin
 from cryptnox_id_cli.applets.piv.objects import object_by_name
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.infiles import read_file
 from cryptnox_id_cli.crypto import piv_objects
 from cryptnox_id_cli.secrets.resolver import resolve_scp03_keys
 from cryptnox_id_cli.transport.errors import describe_sw
@@ -82,7 +83,7 @@ def perso_write_object(app: AppContext, object_name: str, file_: str, default_ke
     if obj is None:
         raise click.BadParameter(f"unknown object {object_name!r}")
     app.out.warn(f"overwrites the {object_name} container's current content (admin channel write).")
-    data = Path(file_).read_bytes()
+    data = read_file(file_)
     keys = resolve_scp03_keys(app.redactor, default_keys=default_keys)
     with app.open_session() as session:
         adm = PivAdmin(session)

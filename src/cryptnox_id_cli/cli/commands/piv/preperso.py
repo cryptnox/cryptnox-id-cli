@@ -27,6 +27,7 @@ from cryptnox_id_cli.applets.piv.ssd import (
     describe_security_domain,
 )
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.infiles import read_text
 from cryptnox_id_cli.secrets.resolver import (
     resolve_mgmt_key,
     resolve_scp03_keys,
@@ -233,9 +234,7 @@ def _load_profile(file_: str | None, profile_name: str | None) -> prof_mod.PivPr
     if bool(file_) == bool(profile_name):
         raise click.UsageError("specify exactly one of --file or --profile")
     profile = (
-        prof_mod.from_yaml(Path(file_).read_text(encoding="utf-8"))
-        if file_
-        else prof_mod.builtin(profile_name or "")
+        prof_mod.from_yaml(read_text(file_)) if file_ else prof_mod.builtin(profile_name or "")
     )
     profile.ensure_valid()
     return profile

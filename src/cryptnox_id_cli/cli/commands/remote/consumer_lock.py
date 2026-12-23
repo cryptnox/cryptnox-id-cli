@@ -23,6 +23,7 @@ from rich.console import Console
 from rich.markup import escape
 
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.infiles import read_file
 from cryptnox_id_cli.remote import keysheet, relay
 from cryptnox_id_cli.remote import protocol as proto
 from cryptnox_id_cli.remote.policy import PIV_SSD
@@ -727,7 +728,7 @@ def key_sheet(ctx: click.Context, path: str) -> None:
     """
     app: AppContext = ctx.obj
     passphrase = _sheet_passphrase(app, confirm=False)
-    sheet = keysheet.open_file(Path(path).read_bytes(), passphrase)
+    sheet = keysheet.open_file(read_file(path), passphrase)
     keys = keysheet.sheet_keys(sheet)
     _register_keys(app, keys)
     payload: dict[str, object] = {

@@ -48,6 +48,7 @@ from cryptnox_id_cli.applets.mifare.ev2 import (
     sdm_file_read_mac,
 )
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.cli.infiles import read_file
 from cryptnox_id_cli.transport.errors import CryptnoxError
 from cryptnox_id_cli.util.hexutil import from_hex
 
@@ -499,7 +500,7 @@ def write(
     """Write data to a file (EV2-authenticated). MACed by default, encrypted with --full."""
     if bool(in_) == bool(data_hex):
         raise click.UsageError("provide exactly one of --in or --data")
-    payload = Path(in_).read_bytes() if in_ else from_hex(data_hex or "")
+    payload = read_file(in_) if in_ else from_hex(data_hex or "")
     aid_bytes = _aid3(aid)
     file_no = int(file_id, 16)
     key = _resolve_aes_key(app, zero_key, key_env)
@@ -1045,7 +1046,7 @@ def record_write(
     """Append a record (EV2 MACed, or encrypted when the file is FULL) and commit."""
     if bool(in_) == bool(data_hex):
         raise click.UsageError("provide exactly one of --in or --data")
-    payload = Path(in_).read_bytes() if in_ else from_hex(data_hex or "")
+    payload = read_file(in_) if in_ else from_hex(data_hex or "")
     file_no = int(file_id, 16)
     with _file_channel(
         app, aid, file_no, key_no, zero_key, key_env, cmd=df.CMD_WRITE_RECORD

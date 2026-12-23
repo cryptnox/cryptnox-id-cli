@@ -19,6 +19,7 @@ import click
 
 from cryptnox_id_cli import CLI_NAME
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.transport.errors import InputError
 
 _PROMPT = f"{CLI_NAME}> "
 _BANNER = (
@@ -75,7 +76,14 @@ def command(ctx: click.Context) -> None:
     def _next_line() -> str:
         if interactive:
             return input(_PROMPT)
-        line = sys.stdin.readline()
+        try:
+            line = sys.stdin.readline()
+        except UnicodeDecodeError as exc:
+            # A pipe's decoder reads ahead, so the lines after the bad byte are already gone.
+            raise InputError(
+                f"the piped input is not valid text ({exc.reason}); the shell stopped "
+                "without running the lines read with it"
+            ) from exc
         if not line:  # EOF on a pipe
             raise EOFError
         return line.rstrip("\n")
@@ -89,6 +97,9 @@ def command(ctx: click.Context) -> None:
             break
         except KeyboardInterrupt:  # Ctrl-C cancels the line, not the shell
             click.echo()
+            continue
+        except UnicodeDecodeError:  # input() reads one line, so only that line is lost
+            click.echo("error: that line is not valid text", err=True)
             continue
 
         if not line:
