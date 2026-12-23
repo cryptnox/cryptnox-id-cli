@@ -25,6 +25,7 @@ from test_remote_gates import (
 from cryptnox_id_cli.cli.commands.remote import consumer_lock as remote_cmd
 from cryptnox_id_cli.cli.context import AppContext
 from cryptnox_id_cli.cli.main import main as root
+from cryptnox_id_cli.output.render import Output
 from cryptnox_id_cli.remote import channel as rchannel
 from cryptnox_id_cli.remote import keysheet, relay
 from cryptnox_id_cli.remote import policy as pol
@@ -1231,6 +1232,7 @@ def test_a_refusal_answers_the_service_and_reads_its_result():
     assert "INS E4" in refusals[0]["error"]
     assert report.log_lines == ["consumer-lock FAILED at stage ssd_kvn1"]
     assert caught.value.to_dict()["result"]["recovery"] == "retry"
+    assert report.result == caught.value.result
 
 
 def test_a_card_error_is_reported_to_the_service_and_its_result_read():
@@ -1608,3 +1610,181 @@ def test_a_failing_transcript_is_warned_about_after_the_lock(wired, monkeypatch)
     result = run([*LOCK, "--show-once"])
     assert result.exit_code == 0, result.output
     assert "switched off and the operation carried on" in " ".join(result.output.split())
+
+
+# --------------------------------------------------------------------------- #
+# After the relay: the delivered keys come first                              #
+# --------------------------------------------------------------------------- #
+def after_read_raises(monkeypatch, exc):
+    """The card read after the run raises ``exc``; the read before it works."""
+    real = remote_cmd.inventory
+    calls = {"n": 0}
+
+    def inventory(card):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise exc
+        return real(card)
+
+    monkeypatch.setattr(remote_cmd, "inventory", inventory)
+    return calls
+
+
+def counted_reads(monkeypatch):
+    real = remote_cmd.inventory
+    calls = {"n": 0}
+
+    def inventory(card):
+        calls["n"] += 1
+        return real(card)
+
+    monkeypatch.setattr(remote_cmd, "inventory", inventory)
+    return calls
+
+
+def while_saving(monkeypatch, action):
+    """Run ``action`` inside the key sheet write, before the file is written."""
+    real_write = remote_cmd._SheetFile.write
+
+    def write(self, payload_sheet):
+        action()
+        real_write(self, payload_sheet)
+
+    monkeypatch.setattr(remote_cmd._SheetFile, "write", write)
+
+
+def dead_terminal_once_the_relay_starts(monkeypatch, exc):
+    """Every message fails with ``exc`` once the relay has started, as on a closed stream."""
+    state = {"dead": False}
+    real_run = relay.run_operation
+
+    def run_operation(*args, **kwargs):
+        state["dead"] = True
+        return real_run(*args, **kwargs)
+
+    monkeypatch.setattr(relay, "run_operation", run_operation)
+    for name in ("note", "warn", "error"):
+        real = getattr(Output, name)
+
+        def failing(self, message, _real=real):
+            if state["dead"]:
+                raise exc
+            return _real(self, message)
+
+        monkeypatch.setattr(Output, name, failing)
+
+
+CLOSED_STREAMS = [OSError(5, "Input/output error"), SystemExit(1)]
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+def test_a_card_error_after_the_lock_keeps_the_keys(wired, tmp_path, monkeypatch, as_json):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+    wired["arm"]([*SCRIPT, delivered(sheet(), ok=True, stage="done")])
+    calls = after_read_raises(monkeypatch, TransportError("the card was removed"))
+    result = run([*(["--json"] if as_json else []), *LOCK, "--sheet-out", str(out)])
+    assert result.exit_code == 0, result.output
+    assert calls["n"] == 2
+    assert keysheet.open_file(out.read_bytes(), "sheet pass") == sheet()
+    assert "not read again after the run (the card was removed)" in " ".join(result.output.split())
+    if as_json:
+        payload = json.loads(result.stdout)
+        assert payload["after"] is None
+        assert payload["verified_locally"]["piv_present_after"] is None
+        assert payload["verified_locally"]["piv_ssd_present_after"] is None
+    else:
+        assert "After (read locally)" not in result.stdout
+
+
+def test_an_interrupt_after_the_lock_keeps_the_keys(wired, tmp_path, monkeypatch):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+    wired["arm"]([*SCRIPT, delivered(sheet(), ok=True, stage="done")])
+    after_read_raises(monkeypatch, KeyboardInterrupt())
+    result = run([*LOCK, "--sheet-out", str(out)])
+    assert result.exit_code != 0
+    assert keysheet.open_file(out.read_bytes(), "sheet pass") == sheet()
+
+
+def test_signals_stay_held_while_the_keys_are_saved(wired, tmp_path, monkeypatch):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+    seen: dict = {}
+
+    def interrupt_once():
+        seen["sigterm"] = signal.getsignal(signal.SIGTERM)
+        seen["sighup"] = signal.getsignal(signal.SIGHUP) if hasattr(signal, "SIGHUP") else None
+        signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+
+    while_saving(monkeypatch, interrupt_once)
+    wired["arm"]([*SCRIPT, delivered(sheet(), ok=True, stage="done")])
+    result = run([*LOCK, "--sheet-out", str(out)])
+    assert result.exit_code == 0, result.output
+    assert keysheet.open_file(out.read_bytes(), "sheet pass") == sheet()
+    assert callable(seen["sigterm"])
+    if hasattr(signal, "SIGHUP"):
+        assert seen["sighup"] is signal.SIG_IGN
+    assert "After (read locally)" in result.stdout
+
+
+@pytest.mark.parametrize("signum", ["SIGTERM", "second SIGINT"])
+def test_a_stop_request_while_the_keys_are_saved_skips_the_read_after(
+    wired, tmp_path, monkeypatch, signum
+):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+
+    def stop():
+        if signum == "SIGTERM":
+            signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+        else:
+            for _ in range(2):
+                signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+
+    while_saving(monkeypatch, stop)
+    calls = counted_reads(monkeypatch)
+    wired["arm"]([*SCRIPT, delivered(sheet(), ok=True, stage="done")])
+    result = run(["--json", *LOCK, "--sheet-out", str(out)])
+    assert result.exit_code == 0, result.output
+    assert keysheet.open_file(out.read_bytes(), "sheet pass") == sheet()
+    assert calls["n"] == 1
+    payload = json.loads(result.stdout)
+    assert payload["after"] is None
+    assert payload["verified_locally"]["piv_present_after"] is None
+    assert "a stop was requested first" in " ".join(result.stderr.split())
+
+
+@pytest.mark.parametrize("exc", CLOSED_STREAMS, ids=["OSError", "SystemExit"])
+def test_a_closed_terminal_at_the_end_of_the_relay_keeps_the_keys(
+    wired, tmp_path, monkeypatch, exc
+):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+    dead_terminal_once_the_relay_starts(monkeypatch, exc)
+    wired["arm"]([*SCRIPT, delivered(sheet(), ok=True, stage="done")])
+    run([*LOCK, "--sheet-out", str(out)])
+    assert keysheet.open_file(out.read_bytes(), "sheet pass") == sheet()
+
+
+@pytest.mark.parametrize("exc", CLOSED_STREAMS, ids=["OSError", "SystemExit"])
+def test_a_closed_terminal_after_a_stopped_lock_keeps_the_keys(wired, tmp_path, monkeypatch, exc):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+    failing_on(wired["conn"], PUT_KEY, monkeypatch)
+    dead_terminal_once_the_relay_starts(monkeypatch, exc)
+    wired["arm"]([*SCRIPT, partial_result()])
+    run([*LOCK, "--sheet-out", str(out)])
+    assert keysheet.open_file(out.read_bytes(), "sheet pass") == sheet()
+
+
+def test_a_closed_stderr_still_gives_the_json_result(wired, tmp_path, monkeypatch):
+    """In JSON mode messages go to stderr; losing it must not cost the result on stdout."""
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+    dead_terminal_once_the_relay_starts(monkeypatch, OSError(5, "Input/output error"))
+    wired["arm"]([*SCRIPT, delivered(sheet(), ok=True, stage="done")])
+    result = run(["--json", *LOCK, "--sheet-out", str(out)])
+    payload, _end = json.JSONDecoder().raw_decode(result.stdout)
+    assert payload["key_sheet"]["saved_to"] == str(out)
+    assert keysheet.open_file(out.read_bytes(), "sheet pass") == sheet()

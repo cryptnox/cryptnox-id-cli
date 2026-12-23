@@ -31,6 +31,7 @@ from .run import (
     cross_check,
     endpoint,
     exit_if_unverified,
+    presence_after,
     relay_info,
     relay_operation,
     warn_contactless_reader,
@@ -180,9 +181,7 @@ def run_destructive(
 
     card_info = card.to_dict()
     checks = cross_check(card_info, report.result)
-    checks["piv_present_after"] = after["piv_state"] not in ("PivNotPresent", "PivUnknown")
-    ssd_after = after.get("piv_ssd_key_versions")
-    checks["piv_ssd_present_after"] = ssd_after is not None
+    checks.update(presence_after(after))
     # The applet says which build it is; the service's word alone is not the check.
     checks["piv_build_matches"] = build_matches(piv_build, after.get("piv_build"))
     if checks["piv_build_matches"] is False:

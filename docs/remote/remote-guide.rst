@@ -173,7 +173,10 @@ recovered.
 Before asking for confirmation, |cli| reads the PIV function, its security
 domain's key versions and the neighbouring functions, and reads them again
 after the run; the output carries both. A PIV function or security domain
-missing afterwards fails a local check and ends with exit code 17.
+missing afterwards fails a local check and ends with exit code 17. The keys a
+run delivers are saved or shown before that second read; when that read fails,
+or a stop was requested first, the checks that need it are left unchecked and
+|cli| says so.
 
 When |cli| has to stop a run, because the relay policy refused a command, the
 card stopped answering, the run took longer than the relay allows or it was
@@ -187,9 +190,10 @@ whether key version 1 may already be sealed, and says whether a ``reset`` can
 still rebuild the card. The relay's time limit is set above the service's own, so a
 slow run ends at the service's deadline, with its result.
 
-While the lock runs, a first interrupt (Ctrl-C) only prints that the run
-finishes on its own; a second one, or a termination request, stops it before
-the next card command. Closing the terminal does not stop it. Output to
+While the lock runs, and until the keys it delivered are saved or shown, a
+first interrupt (Ctrl-C) only prints that the run finishes on its own; a
+second one, or a termination request, stops it before the next card command.
+Closing the terminal does not stop it. Output to
 ``--apdu-log`` or ``--verbose`` that fails during the run is switched off, and
 |cli| says so afterwards. Do not remove the card until the command finishes.
 

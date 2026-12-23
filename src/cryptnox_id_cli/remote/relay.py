@@ -195,7 +195,7 @@ def run_operation(
     any failure. A result frame with ``ok`` false raises
     :class:`RemoteOperationError` carrying the service's payload. When the relay
     stops a sealing operation itself, the error raised carries the result the
-    service sent afterwards, if any, as ``result``.
+    service sent afterwards, if any, as ``result``, and so does ``report``.
 
     ``answer_kex`` encrypts the values a ``kex`` frame asks for; without it, a
     ``kex`` frame ends the operation. ``stop_requested`` is asked before each
@@ -276,7 +276,7 @@ def run_operation(
                             f"the {op} operation exceeded {policy.rules.max_seconds:g} seconds "
                             "of card activity"
                         )
-                    policy.check(apdu)  # raises RemotePolicyError; nothing was sent
+                    policy.check(apdu)
                     emit(
                         "relay > "
                         + redact_relayed_command(apdu, redactor, unmasked=unmasked_transcript)
@@ -300,10 +300,12 @@ def run_operation(
                         )
                     )
                     report.apdus_relayed += 1
-                    policy.observe(apdu, sw1, sw2)  # may raise after a failed authentication
+                    policy.observe(apdu, sw1, sw2)
                 except RemoteError as exc:
                     if sealing:
                         exc.result = _drain(channel, str(exc), report, log, clock)
+                        if exc.result is not None:
+                            report.result = exc.result
                     elif card_failed:
                         channel.send(proto.encode_frame(proto.apdu_error_frame(str(exc))))
                     raise

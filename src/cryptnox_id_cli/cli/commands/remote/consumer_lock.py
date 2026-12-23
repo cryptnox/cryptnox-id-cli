@@ -45,6 +45,7 @@ from .run import (
     cross_check,
     endpoint,
     exit_if_unverified,
+    presence_after,
     relay_info,
     relay_operation,
     warn_contactless_reader,
@@ -352,17 +353,17 @@ def _confirm_consumer_lock(
 
 
 _INTERRUPT_NOTICE = (
-    "consumer-lock is changing the card and finishes on its own; interrupt again to stop "
-    "after the current command and keep the service's result"
+    "consumer-lock finishes on its own; interrupt again to stop it before its next card "
+    "command, keeping the service's result and the keys it delivered"
 )
 
 
 @contextlib.contextmanager
 def _hold_signals(app: AppContext, *, enabled: bool) -> Iterator[Callable[[], bool] | None]:
-    """Keep an interrupt or a closed terminal from ending the lock between two card commands.
+    """Keep an interrupt or a closed terminal from ending the lock before its keys are kept.
 
-    Yields what the relay asks before each command: whether a second
-    interrupt, or a termination request, asked it to stop.
+    Yields what is asked before each card command: whether a second
+    interrupt, or a termination request, asked the run to stop.
     """
     if not enabled or threading.current_thread() is not threading.main_thread():
         yield None
@@ -452,6 +453,22 @@ def _partly_changed_warning(modes: Modes, sheet_info: SheetInfo, report: relay.R
             "reset, which reinstalls the PIV function and with it every key."
         )
     return " ".join(parts)
+
+
+def _read_after(app: AppContext, card: Card, *, stopped: bool) -> dict[str, object] | None:
+    """The card read again after the run; ``None``, with a warning, when that read is skipped."""
+    if stopped:
+        reason = "a stop was requested first"
+    else:
+        try:
+            return inventory(card)
+        except CryptnoxError as exc:
+            reason = str(exc)
+    app.out.warn(
+        f"the card was not read again after the run ({escape(reason)}); the checks that need "
+        "that read are left unchecked."
+    )
+    return None
 
 
 def _lost_message(info: SheetInfo) -> str:
@@ -611,6 +628,8 @@ def consumer_lock(
     )
     failure: RemoteError | None = None
     after: dict[str, object] | None = None
+    result: dict[str, object] = {}
+    sheet_info = SheetInfo()
     report = relay.RelayReport(op=op, result={})
     try:
         card = open_card(app)
@@ -620,8 +639,8 @@ def consumer_lock(
             if not dry_run:
                 _confirm_consumer_lock(app, card, modes, before, understood)
             app.out.note(f"remote {op}{' (dry run)' if dry_run else ''} via {url}")
-            try:
-                with _hold_signals(app, enabled=not dry_run) as stop_requested:
+            with _hold_signals(app, enabled=not dry_run) as stop_requested:
+                try:
                     relay_operation(
                         app,
                         ctx,
@@ -634,12 +653,15 @@ def consumer_lock(
                         stop_requested=stop_requested,
                         report=report,
                     )
-                result = report.result
-                after = inventory(card)
-            except RemoteError as exc:
-                failure = exc
-                result = exc.result if exc.result is not None else {}
-            sheet_info = _receive_sheet(app, kex, result, card, sheet_file, show_once)
+                except RemoteError as exc:
+                    failure = exc
+                finally:
+                    # The card may be sealed whatever ended the relay, so the keys come first.
+                    result = report.result
+                    sheet_info = _receive_sheet(app, kex, result, card, sheet_file, show_once)
+            if failure is None:
+                stopped = stop_requested is not None and stop_requested()
+                after = _read_after(app, card, stopped=stopped)
         finally:
             card.conn.disconnect()
     finally:
@@ -662,8 +684,7 @@ def consumer_lock(
                 f"the service delivered keys, though {modes} ask for none: the card may hold "
                 "keys other than the ones you chose."
             )
-    if failure is not None or after is None:
-        failure = failure or RemoteError(f"the {op} operation ended without a result")
+    if failure is not None:
         failure.key_sheet = sheet_info.to_dict()
         if not app.json:
             _print_sheet_info(app.out.console, sheet_info)
@@ -678,8 +699,7 @@ def consumer_lock(
 
     card_info = card.to_dict()
     checks = cross_check(card_info, result)
-    checks["piv_present_after"] = after["piv_state"] not in ("PivNotPresent", "PivUnknown")
-    checks["piv_ssd_present_after"] = after.get("piv_ssd_key_versions") is not None
+    checks.update(presence_after(after))
     if sheet_info.decrypted:
         checks["key_sheet_kcv_match"] = sheet_info.kcv_match
         checks["key_sheet_for_this_card"] = sheet_info.for_this_card
@@ -704,7 +724,8 @@ def consumer_lock(
         print_result(c, result)
         _print_sheet_info(c, sheet_info)
         c.print()
-        print_inventory(c, "After", after)
+        if after is not None:
+            print_inventory(c, "After", after)
         print_checks(c, checks)
 
     problem = _sheet_problem(sheet_info)
