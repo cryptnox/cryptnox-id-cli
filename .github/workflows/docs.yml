@@ -80,21 +80,14 @@ jobs:
           ref: gh-pages
           path: gh-pages-prev
 
-      # Versioned site like docs.cryptnox.com/cryptnox-hardware-wallet: this build under
-      # /vMAJ.MIN/ (docs_version in docs/conf.py), earlier /v*/ trees kept as published,
-      # the site root redirecting to the version being built.
+      # Same versioned layout as docs.cryptnox.com/cryptnox-hardware-wallet.
       - name: Assemble versioned site
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           SLUG=$(python -c 'import runpy; print(runpy.run_path("docs/conf.py")["docs_version"])')
-          rm -rf docs/_site
-          mkdir -p docs/_site
-          for d in gh-pages-prev/v*/ ; do
-            [ -d "$d" ] && cp -R "$d" "docs/_site/$(basename "$d")"
-          done
-          rm -rf "docs/_site/$SLUG"
-          cp -R docs/_build/html "docs/_site/$SLUG"
-          printf '<meta http-equiv="refresh" content="0; url=./%s/">\n' "$SLUG" > docs/_site/index.html
+          python .github/scripts/assemble_docs_site.py \
+            --prev gh-pages-prev --build docs/_build/html --out docs/_site \
+            --latest "$SLUG" --base-url https://docs.cryptnox.com/cryptnox-id-cli
 
       - name: Deploy to GitHub Pages
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
