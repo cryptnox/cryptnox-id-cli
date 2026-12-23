@@ -211,9 +211,6 @@ def test_export_attestation_names_a_path_with_brackets_as_written(pki, card, tmp
 
 @needs_posix_user
 @pytest.mark.parametrize("command", ["verify-attestation", "export-attestation"])
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="an anchor that cannot be read is not reported"
-)
 def test_a_trust_anchor_that_cannot_be_read_is_an_error(card, pki, tmp_path, monkeypatch, command):
     locked = tmp_path / "locked"
     locked.mkdir()

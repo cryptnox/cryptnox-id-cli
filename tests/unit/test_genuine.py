@@ -522,9 +522,6 @@ def test_verify_prints_a_reason_naming_a_bracketed_issuer_as_written(monkeypatch
 
 
 @needs_posix_user
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="an anchor that cannot be read is not reported"
-)
 def test_verify_stops_on_an_anchor_file_it_cannot_read(pki, tmp_path, monkeypatch):
     monkeypatch.setattr(AppContext, "open_session", lambda self: pytest.fail("reached the card"))
     folder = tmp_path / "anchors"

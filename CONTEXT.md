@@ -163,7 +163,8 @@ validated against a pinned trust anchor.
 _Avoid_: genuineness, device cert
 
 **Pinned trust anchor**:
-A root CA shipped with the package. A chain is trusted only because it terminates at
+A root CA shipped with the package, or added from `$CRYPTNOX_TRUST_DIR` or
+`genuine verify --anchors`. A chain is trusted only because it terminates at
 a pinned root, never because a root arrived with the card; an uncovered chain is
 unverifiable, never passing.
 _Avoid_: CA bundle, system trust

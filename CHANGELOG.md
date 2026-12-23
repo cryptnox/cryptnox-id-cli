@@ -44,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ciphertext as its records or failing.
 - `mifare sdm read` reports the URL without the unused end of the file, instead of ending
   the JSON `url` and the printed line with NUL characters.
+- `genuine verify`, `piv verify-attestation`, `piv export-attestation` and `remote attest`
+  stop with an error naming the file when a trust anchor from `$CRYPTNOX_TRUST_DIR` or
+  `--anchors` cannot be read, when a `.pem` in `$CRYPTNOX_TRUST_DIR` is not a well-formed
+  certificate file, or when `$CRYPTNOX_TRUST_DIR` is a file, instead of a Python traceback
+  or leaving the anchor out unnoticed. `remote attest` stops before it changes the card.
 
 ## [1.3.0] - 2026-11-26
 

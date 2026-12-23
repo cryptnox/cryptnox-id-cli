@@ -160,11 +160,6 @@ def _anchors(tmp_path):
         pytest.param(0o644, 0o755, 0o600, "the trust anchors in", id="unsearchable-parent"),
     ],
 )
-@pytest.mark.xfail(
-    strict=True,
-    raises=(OSError, ValueError, pytest.fail.Exception),
-    reason="an anchor that cannot be read is not reported",
-)
 def test_a_trust_store_that_cannot_be_read_is_an_error(
     monkeypatch, tmp_path, file_mode, dir_mode, parent_mode, message
 ):
@@ -182,11 +177,6 @@ def test_a_trust_store_that_cannot_be_read_is_an_error(
     assert str(raised.value).endswith("Permission denied")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=(OSError, ValueError, pytest.fail.Exception),
-    reason="an anchor that cannot be read is not reported",
-)
 def test_a_trust_anchor_that_is_not_a_pem_certificate_is_an_error(tmp_path, monkeypatch):
     folder = _anchors(tmp_path)
     (folder / "junk.pem").write_bytes(b"not a certificate")
@@ -195,11 +185,6 @@ def test_a_trust_anchor_that_is_not_a_pem_certificate_is_an_error(tmp_path, monk
         trust.load_anchors()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=(OSError, ValueError, pytest.fail.Exception),
-    reason="an anchor that cannot be read is not reported",
-)
 def test_a_trust_directory_that_is_a_file_is_an_error(tmp_path, monkeypatch):
     monkeypatch.setenv(trust.TRUST_DIR_ENV, str(_anchors(tmp_path) / "root.pem"))
     with pytest.raises(CryptnoxError, match="Not a directory"):

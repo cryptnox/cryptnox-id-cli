@@ -635,9 +635,6 @@ def test_a_write_that_fails_after_the_operation_keeps_the_certificate(
     assert "certificate_written_to_out: MISMATCH" in result.output
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="an anchor that cannot be read is not reported"
-)
 def test_a_trust_store_that_cannot_be_read_stops_attest_before_anything_is_sent(
     wired, pki, monkeypatch
 ):

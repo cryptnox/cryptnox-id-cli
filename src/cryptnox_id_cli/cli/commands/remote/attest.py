@@ -20,6 +20,7 @@ import click
 from rich.console import Console
 from rich.markup import escape
 
+from cryptnox_id_cli import trust
 from cryptnox_id_cli.cli.context import AppContext
 from cryptnox_id_cli.remote import attest_verify as av
 from cryptnox_id_cli.transport.errors import CryptnoxError
@@ -135,6 +136,8 @@ def _verify(
     cplc_uid: str | None,
     container_after: bytes | None,
     out_: str | None,
+    *,
+    anchors: tuple[list[bytes], list[bytes]],
 ) -> _Outcome:
     """Verify the returned certificate, write it to --out, and say when the card holds no copy."""
     outcome = _Outcome()
@@ -146,7 +149,7 @@ def _verify(
         except ValueError as exc:
             raise CryptnoxError(f"the service returned an unreadable certificate: {exc}") from exc
         outcome.verification = av.verify_returned_attestation(
-            leaf_der, slot=slot_ref, cplc_uid=cplc_uid, on_card_der=container_after
+            leaf_der, slot=slot_ref, cplc_uid=cplc_uid, on_card_der=container_after, anchors=anchors
         )
         outcome.identifiers = av.check_reported_identifiers(result, leaf_der)
         if out_:
@@ -286,6 +289,8 @@ def attest(ctx: click.Context, slot: str, algorithm: str, out_: str | None) -> N
     op = "attest"
     slot_ref = parse_slot(slot)
     slot_hex = f"{slot_ref:02X}"
+    # Read first: a broken trust store must stop the command before the slot's key is replaced.
+    anchors = trust.load_anchors()
     url, _production = endpoint(op)
     params: dict[str, object] = {"slot": slot_hex, "algorithm": algorithm.upper()}
     if out_:
@@ -304,7 +309,9 @@ def attest(ctx: click.Context, slot: str, algorithm: str, out_: str | None) -> N
     finally:
         card.conn.disconnect()
 
-    outcome = _verify(app, report.result, slot_ref, card.cplc_uid, container_after, out_)
+    outcome = _verify(
+        app, report.result, slot_ref, card.cplc_uid, container_after, out_, anchors=anchors
+    )
     card_info = card.to_dict()
     checks = _checks(card_info, report.result, outcome, container_after, out_)
     if any(value is False for value in outcome.identifiers.values()):
