@@ -18,7 +18,6 @@ import click
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from rich.console import Console
-from rich.markup import escape
 
 from cryptnox_id_cli import trust
 from cryptnox_id_cli.applets.genuine import constants as gc
@@ -26,6 +25,7 @@ from cryptnox_id_cli.applets.genuine.genuine import GenuinenessApplet
 from cryptnox_id_cli.applets.genuine.verify import verify_genuineness
 from cryptnox_id_cli.cli.context import AppContext
 from cryptnox_id_cli.crypto import x509util
+from cryptnox_id_cli.output.render import escape_untrusted
 from cryptnox_id_cli.transport.errors import AppletNotFoundError
 from cryptnox_id_cli.transport.pcsc import is_contactless_interface
 
@@ -122,8 +122,8 @@ def info(app: AppContext) -> None:
         if blob:
             c.print(f"  Info: {blob.hex}")
         if leaf:
-            c.print(f"  Device leaf: {escape(str(leaf['subject']))}")
-            c.print(f"    issuer:  {escape(str(leaf['issuer']))}")
+            c.print(f"  Device leaf: {escape_untrusted(leaf['subject'])}")
+            c.print(f"    issuer:  {escape_untrusted(leaf['issuer'])}")
             c.print(f"    serial:  {leaf['serial']}")
             c.print(f"    expires: {leaf['not_after']}")
         else:
@@ -195,14 +195,14 @@ def verify(app: AppContext, nonce_hex: str | None, anchors_dir: str | None) -> N
         pop = "[green]valid[/green]" if result.attested else "[red]invalid[/red]"
         c.print(f"  proof of possession (ATTEST): {pop}  [dim]{result.attest_detail}[/dim]")
         if result.leaf_subject:
-            c.print(f"  device leaf: {escape(result.leaf_subject)}")
+            c.print(f"  device leaf: {escape_untrusted(result.leaf_subject)}")
         if result.chain is not None:
             cv = "[green]verified[/green]" if result.chain.verified else "[red]not verified[/red]"
             c.print(f"  certificate chain: {cv}")
             if result.chain.chain:
-                c.print(f"    {escape(' -> '.join(result.chain.chain))}")
+                c.print(f"    {escape_untrusted(' -> '.join(result.chain.chain))}")
             for reason in result.chain.reasons:
-                c.print(f"    [yellow]-[/yellow] {escape(reason)}")
+                c.print(f"    [yellow]-[/yellow] {escape_untrusted(reason)}")
         for note in result.notes:
             c.print(f"  [yellow]*[/yellow] {note}")
         c.print(f"\n[dim]{_ISD_SSD_NOTE}[/dim]")

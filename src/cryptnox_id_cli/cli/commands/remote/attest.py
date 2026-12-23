@@ -21,11 +21,19 @@ from rich.console import Console
 from rich.markup import escape
 
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.output.render import escape_untrusted
 from cryptnox_id_cli.remote import attest_verify as av
 from cryptnox_id_cli.transport.errors import CryptnoxError
 
 from .card import Card, open_card, piv_finalized, read_certificates
-from .render import pem_lines, print_channel, print_checks, print_header, print_result, warn_channel
+from .render import (
+    certificates_pem,
+    print_channel,
+    print_checks,
+    print_header,
+    print_result,
+    warn_channel,
+)
 from .run import (
     cross_check,
     endpoint,
@@ -214,8 +222,8 @@ def _print_attestation(
             label = "[red]NOT verified[/red]"
         else:
             label = "[yellow]not fully checked[/yellow]"
-        c.print(f"  {label}  {escape(verification.subject)}")
-        c.print(f"  chain: {' -> '.join(escape(n) for n in verification.chain)}")
+        c.print(f"  {label}  {escape_untrusted(verification.subject)}")
+        c.print(f"  chain: {' -> '.join(escape_untrusted(n) for n in verification.chain)}")
         for text, value in (
             ("serial number is this card", verification.serial_number_matches_card),
             (f"attests slot {slot_hex}", verification.slot_matches),
@@ -230,7 +238,7 @@ def _print_attestation(
                 mark = "[dim]unchecked[/dim]"
             c.print(f"  {text}: {mark}")
         for reason in verification.reasons:
-            c.print(f"  [yellow]-[/yellow] {escape(reason)}")
+            c.print(f"  [yellow]-[/yellow] {escape_untrusted(reason)}")
         if outcome.written_to:
             c.print(f"  PEM written to {escape(outcome.written_to)}")
     if key_authenticated is True:
@@ -335,7 +343,8 @@ def attest(ctx: click.Context, slot: str, algorithm: str, out_: str | None) -> N
         print_checks(c, checks)
         if (outcome.not_stored or (out_ and outcome.written_to is None)) and outcome.pem:
             c.print("\n[bold]Key attestation certificate[/bold] (not stored on the card)")
-            c.print(escape(pem_lines(outcome.pem)))
+            pem = certificates_pem(outcome.pem)
+            c.print(pem or "(no certificate could be read from the service's answer)")
 
     app.out.result(payload, human)
     warn_channel(app, report.result)

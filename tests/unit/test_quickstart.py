@@ -5,15 +5,17 @@
 
 import contextlib
 import json
+from types import SimpleNamespace
 
 import pytest
-from _cardfakes import QueueConn
+from _cardfakes import HOSTILE, HOSTILE_SHOWN, QueueConn, terminal_text
 from click.testing import CliRunner
 
 from cryptnox_id_cli.applets.piv.piv import PivApplet
 from cryptnox_id_cli.cli.commands import piv as piv_cmd
 from cryptnox_id_cli.cli.commands.piv import quickstart as piv_quickstart
 from cryptnox_id_cli.cli.commands.piv.quickstart import preflight as quickstart_preflight
+from cryptnox_id_cli.cli.commands.piv.quickstart import report as quickstart_report
 from cryptnox_id_cli.cli.commands.piv.quickstart import steps as quickstart_steps
 from cryptnox_id_cli.cli.commands.piv.quickstart.plan import (
     CardFacts,
@@ -796,3 +798,42 @@ def test_facts_with_a_withheld_listing_replace_a_certificate_whose_key_is_absent
     facts, _ = _collect_quickstart_facts(_session(mock_connection, exchanges), 0x9A, 0x11)
     assert facts.key_object_present is False
     assert facts.other_cert == "ECCP256" and facts.other_cert_replaceable is True
+
+
+def _result_for(reader: str | None, *, json_mode: bool, note: str = "") -> None:
+    app = AppContext(json=json_mode)
+    app.resolved_reader = reader
+    run = SimpleNamespace(
+        app=app,
+        slot="9C",
+        alg="ECCP256",
+        cert_mode="self-signed",
+        profile=SimpleNamespace(name="ssh"),
+        outputs={},
+    )
+    executed = [{"step": "generate-key", "status": "ok", "reason": note}]
+    quickstart_report._show_result(run, executed, "PivPrePersonalized", "PivPersonalized", False)
+
+
+def test_result_shows_step_notes_escaped(capsys):
+    _result_for("R", json_mode=False, note=HOSTILE)
+    assert HOSTILE_SHOWN in terminal_text(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize(
+    ("reader", "pasted"),
+    [
+        ("ACS ACR39U ICC Reader [PICC] 01 00", '"ACS ACR39U ICC Reader [PICC] 01 00"'),
+        ("Lecteur à puce 0", '"Lecteur à puce 0"'),
+        ("ACS x & calc | rem 00", '"ACS x & calc | rem 00"'),
+        ("ACS $(touch pwned) `id` 00", '"<your contact reader>"'),
+        ("ACS %PATH% 00", '"<your contact reader>"'),
+        (HOSTILE, '"<your contact reader>"'),
+        (None, '"<your contact reader>"'),
+    ],
+    ids=["plain", "non-ascii", "ampersand", "shell-syntax", "percent", "control", "no-reader"],
+)
+def test_suggested_commands_paste_the_reader_name_safely(capsys, reader, pasted):
+    _result_for(reader, json_mode=True)
+    commands = json.loads(capsys.readouterr().out)["next"]
+    assert commands[0] == f"yubico-piv-tool -r {pasted} -a status"

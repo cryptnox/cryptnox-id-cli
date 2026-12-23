@@ -7,8 +7,17 @@ from __future__ import annotations
 
 import json
 
+import cbor2
 import pytest
-from _cardfakes import run_both_modes, self_signed_der, wire_session
+from _cardfakes import (
+    HOSTILE,
+    HOSTILE_SHOWN,
+    run,
+    run_both_modes,
+    self_signed_der,
+    terminal_text,
+    wire_session,
+)
 
 from cryptnox_id_cli.util import tlv
 
@@ -198,3 +207,28 @@ def test_the_piv_applet_shows_a_generic_name_not_its_label(mock_connection, monk
     _, text = _invoke(mock_connection, monkeypatch, *contact)
     assert "PIV applet, PIN 3 tries" in text
     assert label.decode() not in text
+
+
+def test_reader_fido_versions_and_genuineness_subject_are_shown_escaped(
+    mock_connection, monkeypatch
+):
+    _, atr, exchanges = _personalized_contact(leaf_cn=HOSTILE)
+    exchanges[CTAP_GETINFO] = f"00{cbor2.dumps({1: [HOSTILE]}).hex()}|9000"
+    wire_session(monkeypatch, mock_connection(atr, exchanges, []), reader_name=HOSTILE)
+    as_json, human = run_both_modes(["info"])
+    assert human.exit_code == 0, human.output
+    text = terminal_text(human.output)
+    assert f"Reader: {HOSTILE_SHOWN}" in text
+    assert f"CN={HOSTILE_SHOWN}" in text
+    assert text.count(HOSTILE_SHOWN) >= 3
+    payload = json.loads(as_json.stdout)
+    assert payload["reader"] == HOSTILE
+    assert payload["fido"]["versions"] == [HOSTILE]
+
+
+def test_notes_naming_the_reader_are_shown_escaped(mock_connection, monkeypatch):
+    _, atr, exchanges = _blank_contactless()
+    wire_session(monkeypatch, mock_connection(atr, exchanges, []), reader_name=HOSTILE)
+    human = run(["info"])
+    assert human.exit_code == 0, human.output
+    assert f"Reader '{HOSTILE_SHOWN}'" in terminal_text(human.output)

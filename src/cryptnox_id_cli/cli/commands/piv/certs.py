@@ -13,6 +13,7 @@ from rich.markup import escape
 
 from cryptnox_id_cli.cli.context import AppContext
 from cryptnox_id_cli.crypto import x509util
+from cryptnox_id_cli.output.render import escape_untrusted
 
 from .primitives import SLOT_CERT_OBJECT, _read_cert_der, _select, _slot_ref
 
@@ -52,7 +53,9 @@ def certs_list(app: AppContext) -> None:
                 str(e["slot"]),
                 str(e["object"]),
                 "[green]yes[/green]" if e["present"] else "[dim]no[/dim]",
-                "[red]unreadable[/red]" if "error" in e else escape(str(cert.get("subject", "-"))),
+                "[red]unreadable[/red]"
+                if "error" in e
+                else escape_untrusted(cert.get("subject", "-")),
                 str(cert.get("not_after", "-")),
             )
         c.print(table)
@@ -112,6 +115,6 @@ def certs_inspect(app: AppContext, slot: str) -> None:
 
     def human(c: Console) -> None:
         for key, value in desc.items():
-            c.print(f"  {key}: {escape(str(value))}")
+            c.print(f"  {key}: {escape_untrusted(value)}")
 
     app.out.result({"present": True, "slot": slot, "certificate": desc}, human)

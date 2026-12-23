@@ -15,6 +15,7 @@ from cryptnox_id_cli import trust
 from cryptnox_id_cli.cli.context import AppContext
 from cryptnox_id_cli.crypto import x509util
 from cryptnox_id_cli.crypto.attestation import verify_attestation_chain
+from cryptnox_id_cli.output.render import escape_untrusted
 from cryptnox_id_cli.util.hexutil import to_hex
 
 from .primitives import _csr_spki, _read_cert_der, _select, _slot_ref
@@ -109,13 +110,13 @@ def verify_attestation(app: AppContext, slot: str, csr_file: str | None) -> None
     def human(c: Console) -> None:
         verdict = "[green]verified[/green]" if result.verified else "[red]NOT verified[/red]"
         c.print(f"Attestation (slot {slot}): {verdict}")
-        c.print(f"  subject: {escape(str(leaf_desc['subject']))}")
+        c.print(f"  subject: {escape_untrusted(leaf_desc['subject'])}")
         if result.chain:
-            c.print(f"  chain:   {escape(' -> '.join(result.chain))}")
+            c.print(f"  chain:   {escape_untrusted(' -> '.join(result.chain))}")
         if result.csr_match is not None:
             mark = "[green]yes[/green]" if result.csr_match else "[red]no[/red]"
             c.print(f"  CSR key match: {mark}")
         for reason in result.reasons:
-            c.print(f"  [yellow]-[/yellow] {escape(reason)}")
+            c.print(f"  [yellow]-[/yellow] {escape_untrusted(reason)}")
 
     app.out.result(payload, human)

@@ -8,10 +8,20 @@ from __future__ import annotations
 import json
 
 import pytest
-from _cardfakes import ResponseAdapter, fake_tty, run, wire_session
+import yaml
+from _cardfakes import (
+    HOSTILE,
+    HOSTILE_SHOWN,
+    ResponseAdapter,
+    fake_tty,
+    run,
+    terminal_text,
+    wire_session,
+)
 from test_scp03 import GP_KEY, FakeScp03Card
 from test_state_detector import APT, GET_STATUS, SELECT_PIV
 
+from cryptnox_id_cli.applets.piv import profiles as prof
 from cryptnox_id_cli.cli.commands.piv import preperso as preperso_cmd
 from cryptnox_id_cli.transport.apdu import Response
 from cryptnox_id_cli.transport.scp03 import Scp03Keys
@@ -148,3 +158,42 @@ def test_load_config_declined_sends_nothing(monkeypatch):
     assert result.exit_code != 0
     assert "They are permanent" in result.output
     assert conn.log == []
+
+
+def _hostile_profile(tmp_path, *, fips_mode: bool = True) -> str:
+    """A profile file whose name and first container name are hostile text."""
+    # VCI_PIN draws the version warning, which names the profile.
+    data = yaml.safe_load(prof.builtin("cryptnox-default").to_yaml().replace("SM_PIN", "VCI_PIN"))
+    data["name"] = HOSTILE
+    data["containers"][0]["name"] = HOSTILE
+    if not fips_mode:
+        data["fips_mode"] = False
+    path = tmp_path / "profile.yaml"
+    path.write_text(yaml.safe_dump(data))
+    return str(path)
+
+
+def test_load_config_dry_run_shows_the_profile_text_escaped(tmp_path):
+    path = _hostile_profile(tmp_path, fips_mode=False)
+    result = run(["piv", "perso", "load-config", "--file", path, "--dry-run"])
+    assert result.exit_code == 0, result.output
+    text = terminal_text(result.output)
+    assert f"DRY RUN - profile '{HOSTILE_SHOWN}'" in text
+    assert f"container {HOSTILE_SHOWN}" in text
+    assert f"profile '{HOSTILE_SHOWN}' is written for the PIV applet build" in text
+    assert text.count(f"'{HOSTILE_SHOWN}'") >= 3, text
+
+
+@pytest.mark.parametrize(
+    ("put_sws", "shown"),
+    [
+        ([], f"Applied profile '{HOSTILE_SHOWN}'"),
+        ([0x6A80], f"Stopped at container {HOSTILE_SHOWN}"),
+    ],
+    ids=["applied", "stopped"],
+)
+def test_load_config_shows_the_profile_text_escaped(monkeypatch, tmp_path, put_sws, shown):
+    _wire(monkeypatch, put_sws=list(put_sws), secure_on_put=False)
+    path = _hostile_profile(tmp_path)
+    result = run(["--yes", "piv", "perso", "load-config", "--file", path, "--default-keys"])
+    assert shown in terminal_text(result.output)

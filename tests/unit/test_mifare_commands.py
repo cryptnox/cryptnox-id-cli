@@ -244,12 +244,37 @@ def test_sdm_read_reports_the_url_and_the_mac_verdict(monkeypatch):
     assert f"NDEF: {SDM_URL}" in human.stdout
 
 
-@pytest.mark.parametrize("tail", ["&n=a[/x]b", "&n=[b]S[/b]"])
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "&n=a[/x]b",
+        "&n=[b]S[/b]",
+        "&e= :thumbs_up:",
+    ],
+)
 def test_sdm_read_prints_the_ndef_text_as_written(monkeypatch, tail):
     _sdm_tag(monkeypatch, SDM_URL + tail)
     result = run(SDM_READ_ARGS)
     assert result.exit_code == 0, result.output
     assert f"NDEF: {SDM_URL}{tail}" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("tail", "shown"),
+    [
+        ("\n  SDMMAC: verified", "\\n  SDMMAC: verified"),
+        ("\x1b[2K\x1b[1A", "\\x1b[2K\\x1b[1A"),
+        ("&t=\x1b]0;title\x07", "&t=\\x1b]0;title\\x07"),
+        ("&n=a\x00b\x7fc\td\re", "&n=a\\x00b\\x7fc\\td\\re"),
+    ],
+    ids=["newline", "csi", "osc", "nul-del-tab-cr"],
+)
+def test_sdm_read_shows_control_characters_from_the_tag_escaped(monkeypatch, tail, shown):
+    _sdm_tag(monkeypatch, SDM_URL + tail)
+    as_json, human = run_both_modes(SDM_READ_ARGS)
+    assert json.loads(as_json.stdout)["url"] == SDM_URL + tail
+    assert f"NDEF: {SDM_URL}{shown}\n" in human.stdout
+    assert "\x1b" not in human.stdout
 
 
 def test_sdm_read_leaves_the_unused_end_of_the_file_out(monkeypatch):

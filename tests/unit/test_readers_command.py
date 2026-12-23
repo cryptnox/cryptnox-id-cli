@@ -6,7 +6,7 @@
 import json
 
 import pytest
-from _cardfakes import run_both_modes
+from _cardfakes import HOSTILE, HOSTILE_SHOWN, run, run_both_modes, terminal_text
 
 from cryptnox_id_cli.cli.commands import readers as readers_cmd
 from cryptnox_id_cli.transport.pcsc import ReaderInfo
@@ -86,3 +86,11 @@ def test_only_a_third_party_reader_asks_for_an_explicit_choice(readers):
     assert payload["readers"][0]["preferred"] is False
     assert payload["recommended_reader"] is None
     assert "No Cryptnox/ACS reader detected" in human.output
+
+
+@pytest.mark.parametrize("count", [1, 2], ids=["recommended", "choose-one"])
+def test_reader_names_are_shown_escaped(readers, count):
+    readers(*(ReaderInfo(i, f"ACS {HOSTILE} {i}", True, ATR) for i in range(count)))
+    human = run(["readers"])
+    assert human.exit_code == 0, human.output
+    assert terminal_text(human.output).count(f"ACS {HOSTILE_SHOWN}") == 2 * count

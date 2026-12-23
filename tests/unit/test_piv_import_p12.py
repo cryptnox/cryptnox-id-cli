@@ -9,7 +9,15 @@ import datetime
 import json
 
 import pytest
-from _cardfakes import ResponseAdapter, run, run_both_modes, wire_session
+from _cardfakes import (
+    HOSTILE,
+    HOSTILE_SHOWN,
+    ResponseAdapter,
+    run,
+    run_both_modes,
+    terminal_text,
+    wire_session,
+)
 from _piv_card import PivResponder, UnwrappingScp03Card
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -162,3 +170,16 @@ def test_import_names_a_bracketed_subject_as_written(card, tmp_path):
     result = run(_args(_p12(tmp_path, cert=BRACKETED), "--no-smoke-test"))
     assert result.exit_code == 0, result.output
     assert "Certificate: CN=Holder a[/x]b (expires" in " ".join(result.output.split())
+
+
+def test_dry_run_shows_the_certificate_subject_escaped(tmp_path):
+    path = _p12(tmp_path, cert=_cert(HOSTILE, KEY), cas=())
+    text = terminal_text(run(_args(path, "--dry-run")).output)
+    assert f"certificate (CN={HOSTILE_SHOWN}): chained PUT DATA" in text
+
+
+def test_import_shows_the_certificate_subject_escaped(card, tmp_path):
+    path = _p12(tmp_path, cert=_cert(HOSTILE, KEY), cas=())
+    result = run(_args(path, "--no-smoke-test"))
+    assert result.exit_code == 0, result.output
+    assert f"Certificate: CN={HOSTILE_SHOWN} (expires" in terminal_text(result.output)

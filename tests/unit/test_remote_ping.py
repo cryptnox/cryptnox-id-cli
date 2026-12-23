@@ -4,6 +4,7 @@ import contextlib
 import json
 
 import pytest
+from _cardfakes import HOSTILE, HOSTILE_SHOWN, terminal_text
 from click.testing import CliRunner
 
 from cryptnox_id_cli.cli.context import AppContext
@@ -219,3 +220,11 @@ def test_a_refused_ping_exits_16_with_its_reason(service):
     error = json.loads(result.stdout)
     assert error["reason"] == "rate_limited_source"
     assert error["retry_in_seconds"] == 42
+
+
+def test_ping_shows_the_endpoint_escaped(service, monkeypatch):
+    monkeypatch.setenv(rchannel.URL_ENV, f"ws://localhost:9999/{HOSTILE}")
+    service["arm"]([PONG])
+    text = terminal_text(run(["remote", "ping"]).output)
+    assert f"non-production endpoint: ws://localhost:9999/{HOSTILE_SHOWN}" in text
+    assert f"remote ping ws://localhost:9999/{HOSTILE_SHOWN}" in text

@@ -7,7 +7,7 @@ import contextlib
 import json
 
 import pytest
-from _cardfakes import wire_session
+from _cardfakes import HOSTILE, HOSTILE_SHOWN, terminal_text, wire_session
 from click.testing import CliRunner
 
 from cryptnox_id_cli.cli.commands.remote import run as remote_run
@@ -328,3 +328,13 @@ def test_an_unrecognised_refusal_is_not_repeated_as_a_note(wired):
     assert result.exit_code == 16, result.output
     assert "the service said" not in result.output
     assert "reported inspect as failed: rate limit" in result.stderr
+
+
+def test_inspect_shows_the_endpoint_and_reader_escaped(wired, monkeypatch):
+    wire_session(monkeypatch, wired["conn"], reader_name=HOSTILE)
+    monkeypatch.setenv(rchannel.URL_ENV, f"ws://localhost:9999/{HOSTILE}")
+    wired["arm"]([{"type": "result", "ok": True}])
+    text = terminal_text(run(["remote", "inspect"]).output)
+    assert f"non-production endpoint: ws://localhost:9999/{HOSTILE_SHOWN}" in text
+    assert f"remote inspect via ws://localhost:9999/{HOSTILE_SHOWN}" in text
+    assert f"Reader: {HOSTILE_SHOWN}" in text

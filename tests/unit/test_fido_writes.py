@@ -10,7 +10,16 @@ import json
 
 import cbor2
 import pytest
-from _cardfakes import CtapRouter, fake_tty, run, run_both_modes, wire_session
+from _cardfakes import (
+    HOSTILE,
+    HOSTILE_SHOWN,
+    CtapRouter,
+    fake_tty,
+    run,
+    run_both_modes,
+    terminal_text,
+    wire_session,
+)
 from test_fido_credential import FakeCredCard
 from test_fido_credmgmt import FakeCredMgmtCard
 from test_fido_pinproto import FakeFidoCard
@@ -221,3 +230,20 @@ def test_reset_on_a_terminal_wants_the_phrase(monkeypatch, typed, reset):
     assert (result.exit_code == 0) is reset, result.output
     assert "Type RESET-FIDO to continue" in result.output
     assert card.reset_done is reset
+
+
+@pytest.mark.parametrize(
+    ("card", "args", "shown"),
+    [
+        (PolicyCard(always_uv=HOSTILE), ["toggle-always-uv"], f"alwaysUv: {HOSTILE_SHOWN} ->"),
+        (
+            PolicyCard(min_pin_length=HOSTILE),
+            ["min-pin-length", "--length", "6"],
+            f"min PIN length: {HOSTILE_SHOWN} ->",
+        ),
+    ],
+    ids=["always-uv", "min-pin-length"],
+)
+def test_config_changes_show_the_old_value_escaped(monkeypatch, card, args, shown):
+    wire_session(monkeypatch, card)
+    assert shown in terminal_text(run(["--yes", "fido", "config", *args]).output)

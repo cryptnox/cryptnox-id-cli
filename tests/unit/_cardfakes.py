@@ -239,3 +239,16 @@ class CtapRouter:
 
     def disconnect(self) -> None:
         pass
+
+
+#: Text from outside the CLI with each kind of character that must not reach a terminal raw.
+HOSTILE = "x\x1b[31mRED\x07\n FAKE [/x] :thumbs_up:"
+#: How HOSTILE prints once whitespace is collapsed.
+HOSTILE_SHOWN = "x\\x1b[31mRED\\x07\\n FAKE [/x] :thumbs_up:"
+
+
+def terminal_text(output: str) -> str:
+    """The output with whitespace collapsed, once no raw ESC or emoji got through."""
+    assert "\x1b" not in output
+    assert "\N{THUMBS UP SIGN}" not in output
+    return " ".join(output.split())

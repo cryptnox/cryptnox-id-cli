@@ -44,6 +44,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ciphertext as its records or failing.
 - `mifare sdm read` reports the URL without the unused end of the file, instead of ending
   the JSON `url` and the printed line with NUL characters.
+- Human-readable output shows control characters in text from a card, tag, reader,
+  authenticator, profile file, the remote service or `CRYPTNOX_REMOTE_URL` as escapes such
+  as `\x1b` and `\n`, instead of passing them to the terminal, where they could add lines
+  to the output or change how it looks. JSON output is unchanged.
+- Human-readable output prints `:name:` codes as written instead of turning them into emoji.
+- `piv quickstart` puts a placeholder for the reader in its suggested `yubico-piv-tool`
+  commands when the reader's name would not paste safely into a shell, instead of quoting a
+  name in which `$(...)` or `%VAR%` runs.
+- `remote attest` prints only the certificates from the service's answer when the card could
+  not store them, instead of every line of the answer.
+- A FIDO authenticator answer that cannot be parsed stops the command with a CTAP error
+  instead of a Python traceback.
 
 ## [1.3.0] - 2026-11-26
 

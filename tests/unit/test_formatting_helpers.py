@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 from cryptography.x509.oid import NameOID
 
 from cryptnox_id_cli.crypto import x509util
-from cryptnox_id_cli.output.render import Output, state_style
+from cryptnox_id_cli.output.render import Output, escape_untrusted, state_style
 from cryptnox_id_cli.util.hexutil import to_hex
 
 
@@ -77,3 +77,29 @@ def test_detail_prints_only_in_verbose_human_mode(capsys, verbose, json, shown):
 )
 def test_state_style(label, styled):
     assert state_style(label) == styled
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("https://x.example/t?a=1&b=2", "https://x.example/t?a=1&b=2"),
+        ("café 中文", "café 中文"),
+        ("a\tb\nc\rd", "a\\tb\\nc\\rd"),
+        ("\x1b[31mred\x1b]0;t\x07", "\\x1b[31mred\\x1b]0;t\\x07"),
+        ("nul\x00del\x7fc1\x85", "nul\\x00del\\x7fc1\\x85"),
+        ("bidi\u202eline\u2028zero\u200bwidth", "bidi\\u202eline\\u2028zero\\u200bwidth"),
+        ("[b]bold[/b]", "\\[b]bold\\[/b]"),
+    ],
+    ids=["url", "unicode", "whitespace", "escape-sequences", "nul-del-c1", "bidi", "markup"],
+)
+def test_escape_untrusted(text, shown):
+    assert escape_untrusted(text) == shown
+
+
+def test_escape_untrusted_takes_any_object():
+    assert escape_untrusted(None) == "None"
+    assert escape_untrusted(b"x\x1b") == "b'x\\x1b'"
+
+
+def test_escape_untrusted_can_keep_line_breaks():
+    assert escape_untrusted("a\nb\x1bc", keep_line_breaks=True) == "a\nb\\x1bc"

@@ -11,6 +11,7 @@ import click
 from rich.console import Console
 
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.output.render import escape_untrusted
 from cryptnox_id_cli.state import StateDetector
 from cryptnox_id_cli.state.model import DesfireState, FidoState, GenuinenessState, PivState
 from cryptnox_id_cli.transport.elevation import is_elevated, is_windows
@@ -137,7 +138,11 @@ def command(app: AppContext) -> None:
     def human(c: Console) -> None:
         table = app.out.table("Check", "Status", "Detail", title="Diagnostics")
         for ch in checks:
-            table.add_row(ch["check"], _STATUS_STYLE.get(ch["status"], ch["status"]), ch["detail"])
+            table.add_row(
+                ch["check"],
+                _STATUS_STYLE.get(ch["status"], ch["status"]),
+                escape_untrusted(ch["detail"]),
+            )
         c.print(table)
         if has_fail:
             c.print("\n[red]Some checks failed.[/red]")

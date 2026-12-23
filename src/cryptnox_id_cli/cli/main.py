@@ -9,7 +9,6 @@ import json as _json
 import sys
 
 import click
-from rich.markup import escape
 
 from cryptnox_id_cli import CLI_NAME, __version__
 from cryptnox_id_cli.cli import dryrun
@@ -26,6 +25,7 @@ from cryptnox_id_cli.cli.commands import remote as remote_cmd
 from cryptnox_id_cli.cli.commands import report as report_cmd
 from cryptnox_id_cli.cli.commands import shell as shell_cmd
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.output.render import escape_untrusted
 from cryptnox_id_cli.transport.errors import CryptnoxError
 
 
@@ -35,7 +35,7 @@ def _report(app: AppContext | None, exc: CryptnoxError) -> None:
     if app is not None and app.json:
         sys.stdout.write(_json.dumps(exc.to_dict(), indent=2) + "\n")
     elif app is not None:
-        app.out.error(escape(str(exc)))
+        app.out.error(escape_untrusted(exc, keep_line_breaks=True))
     else:  # error before context creation
         click.echo(f"error: {exc}", err=True)
 

@@ -8,7 +8,15 @@ from __future__ import annotations
 import json
 
 import pytest
-from _cardfakes import run, run_both_modes, self_signed_der, wire_session
+from _cardfakes import (
+    HOSTILE,
+    HOSTILE_SHOWN,
+    run,
+    run_both_modes,
+    self_signed_der,
+    terminal_text,
+    wire_session,
+)
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 
@@ -191,3 +199,14 @@ def test_dry_run_still_reads_a_public_object(card):
     result = run(["--dry-run", "piv", "objects", "read", "--object", "chuid"])
     assert result.exit_code == 0, result.output
     assert CHUID.hex().upper() in result.output
+
+
+def test_info_shows_the_application_url_escaped(monkeypatch, mock_connection):
+    apt = tlv.build(
+        0x61,
+        tlv.build(0x4F, PIV_AID)
+        + tlv.build(0x79, tlv.build(0x4F, PIV_AID[:5]))
+        + tlv.build(0x5F50, HOSTILE.encode()),
+    )
+    wire_session(monkeypatch, mock_connection("3B00", {SELECT_PIV: f"{apt.hex()}|9000"}, []))
+    assert f"URL: {HOSTILE_SHOWN}" in terminal_text(run(["piv", "info"]).output)

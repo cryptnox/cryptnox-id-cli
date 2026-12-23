@@ -48,6 +48,7 @@ from cryptnox_id_cli.applets.mifare.ev2 import (
     sdm_file_read_mac,
 )
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.output.render import escape_untrusted
 from cryptnox_id_cli.transport.errors import CryptnoxError
 from cryptnox_id_cli.util.hexutil import from_hex
 
@@ -1328,7 +1329,7 @@ def sdm_read(app: AppContext, aid: str, file_id: str) -> None:
     }
 
     def human(c: Console) -> None:
-        c.print(f"NDEF: {escape(text)}")
+        c.print(f"NDEF: {escape_untrusted(text)}")
         c.print(f"  decrypted UID: {uid.hex().upper()}")
         c.print(f"  read counter:  {ctr}")
         if valid:

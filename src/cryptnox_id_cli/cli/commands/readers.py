@@ -9,6 +9,7 @@ import click
 from rich.console import Console
 
 from cryptnox_id_cli.cli.context import AppContext
+from cryptnox_id_cli.output.render import escape_untrusted
 from cryptnox_id_cli.transport.pcsc import ReaderInfo, reader_states
 
 
@@ -42,16 +43,19 @@ def command(app: AppContext) -> None:
             return
         table = app.out.table("#", "Reader", "Card", "ATR", title="PC/SC readers")
         for r in infos:
-            name = r.name + (" [green](preferred)[/green]" if r.is_preferred else "")
+            name = escape_untrusted(r.name) + (
+                " [green](preferred)[/green]" if r.is_preferred else ""
+            )
             card = "[green]present[/green]" if r.present else "[dim]empty[/dim]"
             table.add_row(str(r.index), name, card, r.atr_hex or "-")
         c.print(table)
         if recommended is not None:
-            c.print(
-                f"\nRecommended: [bold]--reader {recommended.index}[/bold]  ({recommended.name})"
-            )
+            name = escape_untrusted(recommended.name)
+            c.print(f"\nRecommended: [bold]--reader {recommended.index}[/bold]  ({name})")
         elif len(preferred_with_card) > 1:
-            picks = "  ".join(f"--reader {r.index} ({r.name})" for r in preferred_with_card)
+            picks = "  ".join(
+                f"--reader {r.index} ({escape_untrusted(r.name)})" for r in preferred_with_card
+            )
             c.print(
                 f"\n[yellow]Multiple Cryptnox/ACS readers have a card[/yellow] - choose one "
                 f"(PICC = contactless, ICC = contact):\n  {picks}"
