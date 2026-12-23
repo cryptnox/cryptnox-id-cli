@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Cryptnox SA
 # SPDX-License-Identifier: LGPL-3.0-only OR LicenseRef-Commercial
 
-"""Shared test fixtures: a mock card transport driven by recorded transcripts."""
+"""Shared test fixtures: a transcript-driven mock card transport and a card guard."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from cryptnox_id_cli.cli.context import AppContext
 from cryptnox_id_cli.transport.errors import CardAccessDeniedError
 from cryptnox_id_cli.transport.pcsc import CardSession
 
@@ -70,3 +71,9 @@ def acs_session(acs_transcript: dict) -> CardSession:
         acs_transcript["atr"], acs_transcript["exchanges"], acs_transcript.get("deny", [])
     )
     return CardSession(conn)
+
+
+@pytest.fixture
+def no_card(monkeypatch):
+    """Fails the test if a command gets as far as the card."""
+    monkeypatch.setattr(AppContext, "open_session", lambda self: pytest.fail("reached the card"))

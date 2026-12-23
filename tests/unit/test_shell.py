@@ -170,3 +170,43 @@ def test_ctrl_c_at_the_prompt_cancels_the_line_not_the_shell(monkeypatch):
     monkeypatch.setattr(shell_cmd, "sys", _Sys())
     r = _run("")
     assert r.exit_code == 0, r.output
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="undecodable piped input ends in a traceback"
+)
+def test_piped_input_that_is_not_valid_text_stops_the_shell_cleanly():
+    result = CliRunner().invoke(main, ["shell"], input=b"# caf\xe9\nexit\n")
+    assert result.exit_code == 2, result.output
+    assert "error: the piped input is not valid text" in result.output
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="an undecodable typed line ends the shell"
+)
+def test_a_typed_line_that_is_not_valid_text_is_reported_and_the_shell_goes_on(monkeypatch):
+    from cryptnox_id_cli.cli.commands import shell as shell_cmd
+
+    lines = iter([UnicodeDecodeError("utf-8", b"\xe9", 0, 1, "invalid continuation byte"), "exit"])
+
+    def typed(prompt=""):
+        line = next(lines)
+        if isinstance(line, Exception):
+            raise line
+        return line
+
+    class _Stdin:
+        def isatty(self):
+            return True
+
+    class _Sys:
+        stdin = _Stdin()
+
+        def __getattr__(self, name):
+            return getattr(__import__("sys"), name)
+
+    monkeypatch.setattr(shell_cmd, "sys", _Sys())
+    monkeypatch.setattr("builtins.input", typed)
+    result = CliRunner().invoke(main, ["shell"])
+    assert result.exit_code == 0, result.output
+    assert "error: that line is not valid text" in result.output
