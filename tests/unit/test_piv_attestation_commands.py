@@ -9,7 +9,7 @@ import datetime
 import json
 
 import pytest
-from _cardfakes import run, run_both_modes, wire_session
+from _cardfakes import needs_posix_user, run, run_both_modes, wire_session
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -207,3 +207,17 @@ def test_export_attestation_names_a_path_with_brackets_as_written(pki, card, tmp
     result = run(["piv", "export-attestation", "--out", str(out)])
     assert result.exit_code == 0, result.output
     assert f"Wrote PEM attestation to {out}" in " ".join(result.output.split())
+
+
+@needs_posix_user
+@pytest.mark.parametrize("command", ["verify-attestation", "export-attestation"])
+def test_a_trust_anchor_that_cannot_be_read_is_an_error(card, pki, tmp_path, monkeypatch, command):
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    (locked / "x.pem").write_bytes(b"")
+    (locked / "x.pem").chmod(0o000)
+    monkeypatch.setenv("CRYPTNOX_TRUST_DIR", str(locked))
+    card(_der(pki["leaf"]))
+    result = run(["piv", command])
+    assert result.exit_code == 1, result.output
+    assert "could not read the trust anchor " in result.output

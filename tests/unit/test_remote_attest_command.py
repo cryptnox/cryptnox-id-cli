@@ -23,6 +23,7 @@ from cryptnox_id_cli.cli.context import AppContext
 from cryptnox_id_cli.cli.main import main as root
 from cryptnox_id_cli.remote import attest_verify as av
 from cryptnox_id_cli.remote import channel as rchannel
+from cryptnox_id_cli.transport.errors import CryptnoxError
 
 ATR = "3BFA1300FF910131FE000031C173C84000009000D2"
 UID = "4301012345670042"
@@ -632,3 +633,17 @@ def test_a_write_that_fails_after_the_operation_keeps_the_certificate(
     assert "could not be written" in result.output
     assert "-----BEGIN CERTIFICATE-----" in result.output  # printed instead
     assert "certificate_written_to_out: MISMATCH" in result.output
+
+
+def test_a_trust_store_that_cannot_be_read_stops_attest_before_anything_is_sent(
+    wired, pki, monkeypatch
+):
+    def broken(extra_dir=None):
+        raise CryptnoxError("could not read the trust anchor /etc/anchors/x.pem: Permission denied")
+
+    monkeypatch.setattr(av.trust, "load_anchors", broken)
+    wired["arm"]([ok_result(pki)])
+    result = run(["--json", "remote", "attest"])
+    assert result.exit_code == 1, result.output
+    assert wired["opened"] == 0
+    assert "could not read the trust anchor" in json.loads(result.stdout)["message"]

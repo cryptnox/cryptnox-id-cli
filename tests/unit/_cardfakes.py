@@ -23,9 +23,11 @@ underscore keeps it out of collection.
 from __future__ import annotations
 
 import datetime
+import os
 import sys
 from collections.abc import Iterable, Sequence
 
+import pytest
 from click.testing import CliRunner
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -47,6 +49,9 @@ PIV_STATUS_CONTACT = "5306800107860100"
 PIV_STATUS_CONTACTLESS = "5306800107860101"
 PICC_READER = "ACS ACR1552 1S CL Reader PICC 0"
 CONTACT_READER = "ACS ACR39U ICC Reader 0"
+needs_posix_user = pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="needs POSIX permissions and a non-root user"
+)
 
 
 class QueueConn:

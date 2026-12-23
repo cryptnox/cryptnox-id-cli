@@ -22,11 +22,13 @@ works offline when a card omits part of its chain.
 from __future__ import annotations
 
 import os
+import stat
 from importlib.resources import files
-from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
+
+from cryptnox_id_cli.transport.errors import CryptnoxError
 
 _GENUINE_PKG = "cryptnox_id_cli.trust"
 _GENUINE_DIR = "genuine"
@@ -37,8 +39,8 @@ _GENUINE_DIR = "genuine"
 TRUST_DIR_ENV = "CRYPTNOX_TRUST_DIR"
 
 
-def _parse_pem_dir(root) -> list[x509.Certificate]:
-    """Parse every ``*.pem`` in a directory (each file may hold >1 certificate)."""
+def _parse_bundled(root) -> list[x509.Certificate]:
+    """Parse every ``*.pem`` in the bundled directory (each file may hold >1 certificate)."""
     out: list[x509.Certificate] = []
     if not root.is_dir():
         return out
@@ -48,12 +50,59 @@ def _parse_pem_dir(root) -> list[x509.Certificate]:
     return out
 
 
+def read_anchor_files(
+    path: str | os.PathLike[str], suffixes: tuple[str, ...]
+) -> list[tuple[str, bytes]]:
+    """The path and bytes of each regular file in ``path`` that ends in one of ``suffixes``.
+
+    A directory that does not exist yields nothing. One that cannot be read, or a file in it
+    that cannot, is an error naming it: a pinned trust anchor must not drop out unnoticed.
+    """
+    try:
+        names = sorted(os.listdir(path))
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        raise CryptnoxError(
+            f"could not read the trust anchors in {path}: {exc.strerror or exc}"
+        ) from exc
+    found: list[tuple[str, bytes]] = []
+    for name in names:
+        if not name.lower().endswith(suffixes):
+            continue
+        full = os.path.join(path, name)
+        try:
+            if not stat.S_ISREG(os.stat(full).st_mode):
+                continue
+            with open(full, "rb") as fh:
+                found.append((full, fh.read()))
+        except OSError as exc:
+            raise CryptnoxError(
+                f"could not read the trust anchor {full}: {exc.strerror or exc}"
+            ) from exc
+    return found
+
+
+def _parse_anchor_dir(path: str | os.PathLike[str]) -> list[x509.Certificate]:
+    """Parse every ``*.pem`` in a user-given directory; a malformed one is an error."""
+    out: list[x509.Certificate] = []
+    for file_path, data in read_anchor_files(path, (".pem",)):
+        try:
+            out.extend(x509.load_pem_x509_certificates(data))
+        except ValueError as exc:
+            raise CryptnoxError(
+                f"could not read the trust anchor {file_path}: "
+                "not a well-formed PEM certificate file"
+            ) from exc
+    return out
+
+
 def _load_all(extra_dir: str | os.PathLike[str] | None = None) -> list[x509.Certificate]:
     """Bundled anchors, plus any from ``$CRYPTNOX_TRUST_DIR`` and ``extra_dir``."""
-    out = _parse_pem_dir(files(_GENUINE_PKG).joinpath(_GENUINE_DIR))
+    out = _parse_bundled(files(_GENUINE_PKG).joinpath(_GENUINE_DIR))
     for candidate in (os.environ.get(TRUST_DIR_ENV), extra_dir):
         if candidate:
-            out.extend(_parse_pem_dir(Path(candidate)))
+            out.extend(_parse_anchor_dir(candidate))
     return out
 
 

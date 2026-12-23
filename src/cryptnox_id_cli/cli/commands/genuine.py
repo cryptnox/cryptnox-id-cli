@@ -43,14 +43,9 @@ def command() -> None:
 def _load_dir_anchors(path: str) -> tuple[list[bytes], list[bytes]]:
     """Load extra pinned anchors from a directory of PEM files, classified like the
     bundled store: self-issued CA -> root, other CA -> intermediate."""
-    import pathlib
-
     roots: list[bytes] = []
     inters: list[bytes] = []
-    for entry in sorted(pathlib.Path(path).iterdir()):
-        if not entry.is_file() or entry.suffix.lower() not in (".pem", ".crt", ".cer"):
-            continue
-        raw = entry.read_bytes()
+    for _name, raw in trust.read_anchor_files(path, (".pem", ".crt", ".cer")):
         try:
             certs = x509.load_pem_x509_certificates(raw)
         except ValueError:
