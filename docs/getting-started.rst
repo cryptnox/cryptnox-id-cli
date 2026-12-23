@@ -71,7 +71,9 @@ These sit before the command and apply to it:
    * - ``--verbose``
      - Human debug output; a redacted APDU trace to stderr.
    * - ``--apdu-log <file>``
-     - Append a redacted APDU transcript to a file.
+     - Append a redacted APDU transcript to a file. The file is opened when the
+       command starts; one that cannot be written stops the command there
+       (exit code 2).
    * - ``--dry-run``
      - Write nothing to the card. Commands that can plan (``piv quickstart``,
        ``apdu``, ``load-config``, ``finalize``, ``factory card fuse``, the key

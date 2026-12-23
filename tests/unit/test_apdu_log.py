@@ -64,9 +64,6 @@ def pcsc_calls(monkeypatch) -> list[str]:
         ),
     ],
 )
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the log opens late and its error escapes"
-)
 def test_a_file_that_cannot_be_written_stops_the_command(pcsc_calls, tmp_path, path_in):
     result = run(["--apdu-log", str(path_in(tmp_path)), *SEND])
     assert result.exit_code == 2, result.output
@@ -87,9 +84,6 @@ def test_a_file_that_cannot_be_written_stops_the_command(pcsc_calls, tmp_path, p
         ),
         pytest.param(["shell"], id="shell"),
     ],
-)
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the log opens late and its error escapes"
 )
 def test_no_command_catches_the_refusal_or_looks_for_a_reader(pcsc_calls, missing_log, command):
     result = run(["--apdu-log", missing_log, *command], input="exit\n")
@@ -116,9 +110,6 @@ def test_help_usage_errors_and_dry_run_refusals_leave_the_file_alone(
     assert not log.exists()
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the log opens late and its error escapes"
-)
 def test_with_json_the_refusal_is_a_json_error(pcsc_calls, missing_log):
     result = run(["--json", "--apdu-log", missing_log, *SEND])
     assert result.exit_code == 2, result.output
@@ -127,9 +118,6 @@ def test_with_json_the_refusal_is_a_json_error(pcsc_calls, missing_log):
     assert error["message"].startswith("the APDU transcript could not be written to ")
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the log opens late and its error escapes"
-)
 def test_the_shell_reports_a_refused_file_on_each_line_and_keeps_going(pcsc_calls, missing_log):
     line = shlex.join(["--apdu-log", missing_log, *SEND])
     result = run(["shell"], input=f"{line}\n{line}\nexit\n")
@@ -137,9 +125,6 @@ def test_the_shell_reports_a_refused_file_on_each_line_and_keeps_going(pcsc_call
     assert result.output.count(REFUSED) == 2
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="the log opens late and its error escapes"
-)
 def test_a_file_that_takes_no_data_is_closed_again(monkeypatch, pcsc_calls, tmp_path):
     class Full(io.StringIO):
         def flush(self):
