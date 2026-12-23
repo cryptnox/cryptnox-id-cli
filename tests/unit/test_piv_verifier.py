@@ -107,6 +107,7 @@ def test_probe_answers_that_need_no_interface(sw, verdict, configured, blocked, 
     [
         (0x9000, None, "configured"),
         (0x63C3, None, "3 tries left"),
+        (0x63C1, None, "1 try left"),
         (0x63C0, None, "no retry limit"),
         (0x6983, PIV_STATUS_CONTACT, "blocked"),
         (
@@ -311,6 +312,11 @@ def test_value_commands_without_the_interface(op, sw, verdict, tries):
         assert payload["message"] == f"Verification failed; {tries} attempt(s) remaining."
     if verdict is Verdict.NO_RETRY_LIMIT:
         assert "no retry limit" in outcome.message
+
+
+@pytest.mark.parametrize(("sw", "text"), [(0x63C1, "1 try left"), (0x63C2, "2 tries left")])
+def test_a_wrong_value_counts_its_tries_in_the_status_text(sw, text):
+    assert _run("verify", Card(sw, status=PIV_STATUS_CONTACT)).status_text == text
 
 
 @pytest.mark.parametrize("op", OPS)

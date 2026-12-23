@@ -123,14 +123,15 @@ _LABEL = {PIN: "PIN", PUK: "PUK"}
 #: How a status line words each verdict.
 _STATUS_TEXT = {
     Verdict.OK: "configured",
-    Verdict.TRIES_LEFT: "{tries} tries left",
-    Verdict.WRONG: "{tries} tries left",
+    Verdict.TRIES_LEFT: "{left}",
+    Verdict.WRONG: "{left}",
     Verdict.NO_RETRY_LIMIT: "no retry limit",
     Verdict.BLOCKED: "blocked",
     Verdict.NO_TRIES_ON_INTERFACE: "no tries left over this interface (contact tries may remain)",
     Verdict.REFUSED_ON_INTERFACE: "not usable over this interface (SW={sw})",
     Verdict.NOT_CONFIGURED: "not configured",
 }
+
 
 _PIN_REFUSED = (
     "the card refuses PIN and PUK commands over this interface (SW={sw}). PIN and PUK "
@@ -234,7 +235,7 @@ class Outcome:
         """The short verdict a status line prints; a command result carries ``message``."""
         text = _STATUS_TEXT.get(self.verdict)
         if text:
-            return text.format(tries=self.tries, sw=self.sw_hex)
+            return text.format(left=_tries_left_text(self.tries), sw=self.sw_hex)
         described = self.message.rstrip(".")
         # describe_sw already names the SW for one it has no text for.
         return described if f"SW={self.sw_hex}" in described else f"{described} (SW={self.sw_hex})"
@@ -476,6 +477,10 @@ def _with_reader(text: str, facts: _InterfaceFacts) -> str:
 
 
 # ------------------------------------------------------------------- rule table #
+def _tries_left_text(tries: int | None) -> str:
+    return "1 try left" if tries == 1 else f"{tries} tries left"
+
+
 def _tries(sw: int) -> int | None:
     """X of 63CX, including the 63D0-63FF overflow of a count above 15."""
     if sw >> 8 == 0x63 and sw & 0xFF >= 0xC0:
