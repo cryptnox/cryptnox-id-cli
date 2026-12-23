@@ -154,6 +154,16 @@ What happens to key version 1 and the management key depends on the options:
        default and key version 1 would be sealed, because 9B could then never
        be changed.
 
+Set the PIN and the PUK before the lock. A first PIN and a first PUK are set
+over the admin channel, which nobody can open after a lock with ``--ssd-key1
+seal``: a PUK that holds no value can then never be given one, and a PIN only
+with the PUK (``piv pin unblock``). |cli| reads both before it contacts the
+service, without spending a try, and refuses such a lock while either holds no
+value; a ``--dry-run`` is refused the same way. With ``--ssd-key1 keep`` or
+``provided`` the admin channel stays open to you and the lock goes ahead.
+Where the card does not give the state, as for a PIN or PUK with one try left,
+|cli| warns and goes on.
+
 The service changes the card in this order, and verifies each key after
 replacing it: the new key opens the domain, the old one no longer does.
 

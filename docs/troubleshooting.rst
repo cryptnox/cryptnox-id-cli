@@ -207,6 +207,15 @@ writes reached the card, |cli| warns that the card may be partly changed,
 names the keys the relayed commands could have replaced or sealed, and says
 whether a ``reset`` can still rebuild it.
 
+``remote consumer-lock`` stops with "the card's PIN holds no value" (or the
+PUK, or both) under ``--ssd-key1 seal``: after that lock nobody can open the
+admin channel, which sets a first PIN and a first PUK, so a PUK without a
+value could never be given one, and a PIN only with the PUK. Run ``piv perso
+set-pin`` and ``piv perso set-puk`` first, after ``piv perso load-config
+--profile cryptnox-default`` on a card that has no PIV structure yet, or keep
+key version 1 with ``--ssd-key1 keep`` or ``provided``. The service was not
+contacted and the card is unchanged.
+
 ``remote reset``, ``remote dev-reset`` and ``remote consumer-lock`` refuse to run non-interactively
 without ``--i-understand-this-is-irreversible``, and ``--yes`` is not
 accepted for them. ``remote attest`` refuses non-interactively without

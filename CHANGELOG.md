@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already in use, or an application that lets anyone create files while its key settings
   cannot change. SDM files set up with 1.3.0 stay writable by anyone; delete the application
   and set it up again.
+- `remote consumer-lock` with `--ssd-key1 seal`, the default, refuses a card whose PIN or PUK
+  holds no value, before the service is contacted: after the lock a PUK could never be given
+  one, and a PIN only with the PUK. Set both first, or keep key version 1 with
+  `--ssd-key1 keep` or `provided`.
 
 ### Fixed
 

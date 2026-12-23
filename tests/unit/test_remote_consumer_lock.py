@@ -52,6 +52,8 @@ PUT_KEY = "84D8018118" + "AA" * 24
 SELECT_PIV = "00A404000BA00000030800001000010000"
 CRD_9B = "8424089B12" + "00" * 18
 VERIFY_PIN = "0020008008" + "FF" * 8
+PIN_STATUS_PROBE, PUK_STATUS_PROBE = "00200080", "00200081"
+PIN_VALUE_PROBE, PUK_VALUE_PROBE = "0020008001FF", "0020008101FF"
 
 NEW_KVN1 = "00112233445566778899AABBCCDDEEFF"
 NEW_9B = "0F0E0D0C0B0A09080706050403020100"
@@ -323,6 +325,10 @@ def wired(monkeypatch, mock_connection):
             KEY_INFO: f"{KEY_INFO_ONE}|9000",
             "00A4040000": "|9000",
             CRD_9B: "|9000",
+            PIN_STATUS_PROBE: "|63C6",
+            PUK_STATUS_PROBE: "|63C6",
+            PIN_VALUE_PROBE: "|6A80",
+            PUK_VALUE_PROBE: "|6A80",
         },
         [],
     )
@@ -706,6 +712,178 @@ def test_no_consent_no_lock(wired, tmp_path, monkeypatch):
     assert "--i-understand-this-is-irreversible" in result.output
     assert "url" not in wired
     assert not out.exists()
+
+
+# --------------------------------------------------------------------------- #
+# The PIN and the PUK come first                                              #
+# --------------------------------------------------------------------------- #
+NO_VERIFIERS = {PIN_STATUS_PROBE: "|6A88", PUK_STATUS_PROBE: "|6A88"}
+NEVER_SET = {PIN_VALUE_PROBE: "|6A88", PUK_VALUE_PROBE: "|6A88"}
+OK_RESULT = {"type": "result", "ok": True, "cplc_uid": CARD_UID, "key_sheet": None}
+LOAD_CONFIG = "`piv perso load-config --profile cryptnox-default`"
+SET_PIN, SET_PUK = "`piv perso set-pin`", "`piv perso set-puk`"
+
+
+def sent_to(conn, monkeypatch) -> list[str]:
+    """Every command the card receives from here on, as uppercase hex."""
+    frames: list[str] = []
+    real = conn.transmit
+
+    def transmit(apdu_bytes):
+        frames.append(bytes(apdu_bytes).hex().upper())
+        return real(apdu_bytes)
+
+    monkeypatch.setattr(conn, "transmit", transmit)
+    return frames
+
+
+@pytest.mark.parametrize(
+    ("answers", "named", "steps"),
+    [
+        (NO_VERIFIERS, "PIN and PUK hold no value", [LOAD_CONFIG, SET_PIN, SET_PUK]),
+        (NEVER_SET, "PIN and PUK hold no value", [SET_PIN, SET_PUK]),
+        ({PIN_VALUE_PROBE: "|6A88"}, "PIN holds no value", [SET_PIN]),
+        ({PUK_VALUE_PROBE: "|6A88"}, "PUK holds no value", [SET_PUK]),
+        ({PUK_STATUS_PROBE: "|6A88"}, "PUK holds no value", [LOAD_CONFIG, SET_PUK]),
+    ],
+    ids=["as-shipped", "structure-only", "pin", "puk", "puk-verifier-missing"],
+)
+def test_a_seal_is_refused_while_the_pin_or_the_puk_holds_no_value(
+    wired, tmp_path, monkeypatch, answers, named, steps
+):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+    wired["conn"]._exchanges.update(answers)
+    wired["arm"]([])
+    result = run([*LOCK, "--sheet-out", str(out)])
+    assert result.exit_code == 1, result.output
+    text = " ".join(result.output.split())
+    assert f"the card's {named}. After a lock with --ssd-key1 seal" in text
+    assert "a PUK without a value could never be given one, and a PIN only with the PUK" in text
+    assert f"First run {', then '.join(steps)}, or keep key version 1" in text
+    assert "url" not in wired
+    assert not out.exists()
+
+
+def test_the_refusal_is_one_error_object_in_json(wired, tmp_path, monkeypatch):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    wired["conn"]._exchanges.update(NO_VERIFIERS)
+    wired["arm"]([])
+    result = run(["--json", *LOCK, "--sheet-out", str(tmp_path / "card.cnxks")])
+    assert result.exit_code == 1, result.output
+    error = json.loads(result.stdout)
+    assert error["error"] == "error"
+    assert "The service was not contacted and the card is unchanged." in error["message"]
+
+
+def test_a_dry_run_is_refused_as_the_lock_would_be(wired):
+    wired["conn"]._exchanges[PIN_VALUE_PROBE] = "|6A88"
+    wired["arm"]([])
+    result = run(["--dry-run", "remote", "consumer-lock"])
+    assert result.exit_code == 1, result.output
+    assert "PIN holds no value" in " ".join(result.output.split())
+    assert "url" not in wired
+
+
+def test_a_pin_without_a_value_is_refused_even_when_the_puk_cannot_be_read(wired, monkeypatch):
+    wired["conn"]._exchanges[PIN_VALUE_PROBE] = "|6A88"
+    failing_on(wired["conn"], PUK_VALUE_PROBE, monkeypatch)
+    wired["arm"]([])
+    result = run(["--dry-run", "remote", "consumer-lock"])
+    assert result.exit_code == 1, result.output
+    assert "the card's PIN holds no value" in " ".join(result.output.split())
+    assert "url" not in wired
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        [*LOCK, "--ssd-key1", "provided", "--mgmt-key", "skip"],
+        ["--dry-run", "remote", "consumer-lock", "--ssd-key1", "keep"],
+    ],
+    ids=["provided", "keep"],
+)
+def test_a_lock_that_leaves_key_version_1_usable_sends_the_card_nothing_more(
+    wired, monkeypatch, args
+):
+    monkeypatch.setenv(remote_cmd.PROVIDED_SSD_KEY1_ENV, NEW_KVN1)
+    wired["conn"]._exchanges.update(NEVER_SET)
+    frames = sent_to(wired["conn"], monkeypatch)
+    wired["arm"]([OK_RESULT])
+    result = run(args)
+    assert result.exit_code == 0, result.output
+    assert "url" in wired
+    assert "holds no value" not in result.output
+    assert PIN_VALUE_PROBE not in frames and PUK_VALUE_PROBE not in frames
+    # One status probe by the read before the run and one by the read after it.
+    assert frames.count(PIN_STATUS_PROBE) == frames.count(PUK_STATUS_PROBE) == 2
+
+
+@pytest.mark.parametrize(
+    ("answers", "named", "not_sent"),
+    [
+        ({PIN_STATUS_PROBE: "|6982"}, "PIN holds a value", [PIN_VALUE_PROBE]),
+        ({PUK_STATUS_PROBE: "|63C1"}, "PUK holds a value", [PUK_VALUE_PROBE]),
+        ({PIN_VALUE_PROBE: "|6F00", PUK_VALUE_PROBE: "|6F00"}, "PIN and PUK hold a value", []),
+    ],
+    ids=["refused-on-the-interface", "one-try-left", "unexpected-answer"],
+)
+def test_a_state_the_card_does_not_give_is_a_warning(wired, monkeypatch, answers, named, not_sent):
+    monkeypatch.setattr(remote_cmd, "_stderr_is_terminal", lambda: True)
+    wired["conn"]._exchanges.update(answers)
+    frames = sent_to(wired["conn"], monkeypatch)
+    wired["arm"]([delivered(sheet(), ok=True)])
+    result = run([*LOCK, "--show-once"])
+    assert result.exit_code == 0, result.output
+    text = " ".join(result.output.split())
+    assert f"could not read whether the card's {named}. After a lock with" in text
+    assert "If one may hold none, do not go on: set it first, or keep key version 1" in text
+    assert "url" in wired
+    assert not set(not_sent) & set(frames)
+
+
+@pytest.mark.parametrize(
+    ("command", "named"),
+    [
+        (PIN_STATUS_PROBE, "PIN and PUK hold a value"),
+        (PUK_STATUS_PROBE, "PUK holds a value"),
+        (PIN_VALUE_PROBE, "PIN holds a value"),
+    ],
+    ids=["pin-status", "puk-status", "pin-value"],
+)
+def test_a_card_error_during_the_read_is_a_warning_too(wired, monkeypatch, command, named):
+    monkeypatch.setattr(remote_cmd, "_stderr_is_terminal", lambda: True)
+    failing_on(wired["conn"], command, monkeypatch)
+    wired["arm"]([delivered(sheet(), ok=True)])
+    result = run([*LOCK, "--show-once"])
+    assert result.exit_code == 0, result.output
+    assert f"could not read whether the card's {named}." in " ".join(result.output.split())
+
+
+def test_a_blocked_pin_that_holds_a_value_does_not_stop_the_lock(wired, monkeypatch):
+    monkeypatch.setattr(remote_cmd, "_stderr_is_terminal", lambda: True)
+    wired["conn"]._exchanges[PIN_STATUS_PROBE] = "|6983"
+    frames = sent_to(wired["conn"], monkeypatch)
+    wired["arm"]([delivered(sheet(), ok=True)])
+    result = run([*LOCK, "--show-once"])
+    assert result.exit_code == 0, result.output
+    assert "could not read" not in result.output
+    assert PIN_VALUE_PROBE in frames
+
+
+def test_the_card_manager_is_selected_again_before_the_service_starts(wired, monkeypatch):
+    monkeypatch.setattr(remote_cmd, "_stderr_is_terminal", lambda: True)
+    frames = sent_to(wired["conn"], monkeypatch)
+    wired["arm"]([delivered(sheet(), ok=True)])
+    result = run([*LOCK, "--show-once"])
+    assert result.exit_code == 0, result.output
+    assert frames[frames.index(PUK_VALUE_PROBE) + 1 :][:2] == [SELECT_ISD, CPLC_CMD]
+
+
+def test_the_help_says_the_pin_and_the_puk_come_first():
+    text = " ".join(run(["remote", "consumer-lock", "--help"]).output.split())
+    assert "Set the PIN and the PUK first" in text
+    assert "refused while one holds no value" in text
 
 
 def test_the_warning_names_what_is_lost(wired, monkeypatch):

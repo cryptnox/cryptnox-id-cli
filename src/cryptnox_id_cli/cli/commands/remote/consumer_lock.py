@@ -31,7 +31,7 @@ from cryptnox_id_cli.secrets.resolver import SecretInputError
 from cryptnox_id_cli.transport.errors import CryptnoxError, RemoteError, RemoteProtocolError
 from cryptnox_id_cli.util.hexutil import from_hex
 
-from .card import Card, inventory, open_card
+from .card import Card, inventory, open_card, verifier_value_states
 from .render import (
     print_channel,
     print_checks,
@@ -321,6 +321,40 @@ def _receive_sheet(
     return info
 
 
+_SEALED_ADMIN_CHANNEL = (
+    "After a lock with --ssd-key1 seal nobody can open the admin channel, which sets a first "
+    "PIN and a first PUK: a PUK without a value could never be given one, and a PIN only with "
+    "the PUK (`piv pin unblock`)."
+)
+_STRUCTURE_COMMAND = "`piv perso load-config --profile cryptnox-default`"
+_SET_VALUE_COMMAND = {"PIN": "`piv perso set-pin`", "PUK": "`piv perso set-puk`"}
+
+
+def _hold(labels: list[str], what: str) -> str:
+    """``PIN holds no value``, ``PIN and PUK hold a value``."""
+    return f"{' and '.join(labels)} hold{'s' if len(labels) == 1 else ''} {what}"
+
+
+def _refuse_unset_verifiers(app: AppContext, card: Card) -> None:
+    """Stop a lock that seals key version 1 while the PIN or the PUK holds no value."""
+    states = verifier_value_states(card)
+    if states.unset:
+        steps = [_SET_VALUE_COMMAND[label] for label in states.unset]
+        if states.missing:
+            steps.insert(0, _STRUCTURE_COMMAND)
+        raise CryptnoxError(
+            f"the card's {_hold(states.unset, 'no value')}. {_SEALED_ADMIN_CHANNEL} First run "
+            f"{', then '.join(steps)}, or keep key version 1 with --ssd-key1 keep or provided. "
+            "The service was not contacted and the card is unchanged."
+        )
+    if states.unknown:
+        app.out.warn(
+            f"could not read whether the card's {_hold(states.unknown, 'a value')}. "
+            f"{_SEALED_ADMIN_CHANNEL} If one may hold none, do not go on: set it first, or "
+            "keep key version 1 with --ssd-key1 keep or provided."
+        )
+
+
 def _confirm_consumer_lock(
     app: AppContext, card: Card, modes: Modes, before: dict[str, object], understood: bool
 ) -> None:
@@ -565,8 +599,11 @@ def consumer_lock(
     the PIV management key 9B as the options say. Afterwards the card is a plain
     PIV token under its owner's PIN and 9B: no remote reset, key attestation or
     FIPS switch, and the PIV applet can never be reinstalled. The keys and
-    certificates already on the card stay. Under --dry-run the service checks the
-    card and returns its plan, and the relay refuses any command that writes.
+    certificates already on the card stay. Set the PIN and the PUK first: with
+    --ssd-key1 seal the lock is refused while one holds no value, because a PUK
+    could never be given one afterwards, and a PIN only with the PUK. Under
+    --dry-run the service checks the card and returns its plan, and the relay
+    refuses any command that writes.
     """
     app: AppContext = ctx.obj
     op = "consumer-lock"
@@ -636,6 +673,8 @@ def consumer_lock(
         try:
             warn_contactless_reader(app, card, refused=True)
             before = inventory(card)
+            if modes.ssd_key1 == "seal":
+                _refuse_unset_verifiers(app, card)
             if not dry_run:
                 _confirm_consumer_lock(app, card, modes, before, understood)
             app.out.note(f"remote {op}{' (dry run)' if dry_run else ''} via {url}")
