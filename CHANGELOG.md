@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already in use, or an application that lets anyone create files while its key settings
   cannot change. SDM files set up with 1.3.0 stay writable by anyone; delete the application
   and set it up again.
+- `--apdu-log` opens its file and writes the header line when a command starts, instead of
+  when the command first reaches a card, so the file is also created for a command that
+  then finds no reader.
 
 ### Fixed
 
@@ -44,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ciphertext as its records or failing.
 - `mifare sdm read` reports the URL without the unused end of the file, instead of ending
   the JSON `url` and the printed line with NUL characters.
+- A file given to `--apdu-log` that cannot be written stops the command before it runs,
+  with an error and exit code 2, instead of a Python traceback that also ended the
+  interactive shell.
 
 ## [1.3.0] - 2026-11-26
 

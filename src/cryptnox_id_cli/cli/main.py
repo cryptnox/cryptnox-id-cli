@@ -5,8 +5,11 @@
 
 from __future__ import annotations
 
+import functools
 import json as _json
 import sys
+from collections.abc import Callable
+from typing import Any
 
 import click
 from rich.markup import escape
@@ -103,6 +106,23 @@ def main(
     ctx.call_on_close(ctx.obj.close)
 
 
+def _with_apdu_log(callback: Callable[..., Any]) -> Callable[..., Any]:
+    @functools.wraps(callback)
+    def run(*args: Any, **kwargs: Any) -> Any:
+        click.get_current_context().obj.ensure_apdu_log()
+        return callback(*args, **kwargs)
+
+    return run
+
+
+def _open_apdu_log_first(group: click.Group) -> None:
+    for cmd in group.commands.values():
+        if isinstance(cmd, click.Group):
+            _open_apdu_log_first(cmd)
+        elif cmd.callback is not None:
+            cmd.callback = _with_apdu_log(cmd.callback)
+
+
 main.add_command(readers_cmd.command)
 main.add_command(info_cmd.command)
 main.add_command(doctor_cmd.command)
@@ -115,6 +135,9 @@ main.add_command(remote_cmd.command)
 main.add_command(report_cmd.command)
 main.add_command(factory_cmd.command)
 main.add_command(shell_cmd.command)
+
+# Each command opens the log as it starts: none can catch the error, and help never needs the file.
+_open_apdu_log_first(main)
 
 # Enforce the --dry-run promise fail-closed: commands that cannot plan their card
 # operations refuse to run under --dry-run instead of silently executing for real.

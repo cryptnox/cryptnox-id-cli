@@ -24,7 +24,9 @@ Global options
    * - ``--verbose``
      - Human debug output; a redacted APDU trace on stderr.
    * - ``--apdu-log <file>``
-     - Append a redacted APDU transcript to a file.
+     - Append a redacted APDU transcript to a file. The file is opened when the
+       command starts; one that cannot be written stops the command there
+       (exit code 2).
    * - ``--dry-run``
      - Write nothing to the card. Planning-capable commands (``piv quickstart``,
        ``apdu send``/``select``/``transcript``, ``piv perso

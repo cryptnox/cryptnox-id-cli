@@ -5,12 +5,14 @@
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass, field
 from typing import TextIO
 
 from cryptnox_id_cli import CLI_NAME
 from cryptnox_id_cli.output.render import Output
 from cryptnox_id_cli.secrets.redaction import Redactor
+from cryptnox_id_cli.transport.errors import InputError
 from cryptnox_id_cli.transport.pcsc import CardSession, RawConnection, connect, pick_reader
 
 
@@ -44,10 +46,29 @@ class AppContext:
         if self.verbose:
             self.out.err.print(f"[dim]apdu {line}[/dim]")
 
-    def _ensure_log(self) -> TextIO | None:
+    def ensure_apdu_log(self) -> TextIO | None:
+        """The ``--apdu-log`` file, opened once with its header flushed.
+
+        Raises :class:`InputError` when the file cannot be written. Each command calls this
+        before it runs.
+        """
         if self.apdu_log_path and self._log_fh is None:
-            self._log_fh = open(self.apdu_log_path, "a", encoding="utf-8")  # noqa: SIM115
-            self._log_fh.write(f"# {CLI_NAME} APDU transcript (secrets redacted)\n")
+            fh: TextIO | None = None
+            try:
+                fh = open(self.apdu_log_path, "a", encoding="utf-8")  # noqa: SIM115
+                fh.write(f"# {CLI_NAME} APDU transcript (secrets redacted)\n")
+                # Flushed now, so a file that takes no data fails here and not mid-command.
+                fh.flush()
+            # ValueError: a NUL in the path.
+            except (OSError, ValueError) as exc:
+                if fh is not None:
+                    with contextlib.suppress(OSError):
+                        fh.close()
+                reason = getattr(exc, "strerror", None) or str(exc)
+                raise InputError(
+                    f"the APDU transcript could not be written to {self.apdu_log_path}: {reason}"
+                ) from exc
+            self._log_fh = fh
         return self._log_fh
 
     def apdu_trace(self, line: str) -> None:
@@ -56,7 +77,7 @@ class AppContext:
         The same sink :class:`CardSession` writes to, for code that transmits
         outside a session.
         """
-        fh = self._ensure_log()
+        fh = self.ensure_apdu_log()
         if fh is not None:
             fh.write(line + "\n")
             fh.flush()
@@ -67,7 +88,7 @@ class AppContext:
         return CardSession(
             conn,
             redactor=self.redactor,
-            apdu_log=self._ensure_log(),
+            apdu_log=self.ensure_apdu_log(),
             trace=self._trace,
             reader_name=reader_name,
         )
