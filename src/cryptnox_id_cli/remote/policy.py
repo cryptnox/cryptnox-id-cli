@@ -144,8 +144,11 @@ class OpRules:
     #: Whether a security domain may refuse security level 0x33 at EXTERNAL
     #: AUTHENTICATE and be opened at 0x13 instead (see RelayPolicy.observe).
     level_fallback: bool = False
-    #: Whether a refusal mid-run leaves keys on the card worth waiting for: the
-    #: relay then tells the service and reads on for its result.
+    #: Whether a stop on this side mid-run is told to the service, which is then
+    #: read, for a bounded time, for its result: the card may be partly changed.
+    drain: bool = False
+    #: Whether the run may deliver keys that exist nowhere else, so failing
+    #: output is switched off instead of ending it.
     sealing: bool = False
 
 
@@ -156,6 +159,13 @@ _GP_AUTH: frozenset[int] = frozenset({INS_INITIALIZE_UPDATE, INS_EXTERNAL_AUTHEN
 _GP_CONTENT: frozenset[int] = frozenset({INS_DELETE, INS_INSTALL, INS_LOAD})
 _GP_KEYS: frozenset[int] = frozenset({INS_PUT_KEY, INS_STORE_DATA})
 _PIV_READS: frozenset[int] = frozenset({INS_SELECT, INS_GET_DATA_PIV, INS_GET_RESPONSE})
+
+#: Instructions that change what the card holds.
+WRITE_INS: frozenset[int] = (
+    _GP_CONTENT
+    | _GP_KEYS
+    | frozenset({INS_PUT_DATA, INS_CHANGE_REFERENCE_DATA, INS_GENERATE_ASYMMETRIC})
+)
 
 #: What the service may delete: the PIV instance, its package, its security
 #: domain. Never a package or instance of any other card function.
@@ -188,6 +198,7 @@ _RESET_RULES = OpRules(
     delete_targets=_PIV_DELETE_TARGETS,
     max_load_blocks=1500,
     allow_management_key_change=True,
+    drain=True,
 )
 
 _CONSUMER_LOCK_RULES = OpRules(
@@ -208,6 +219,7 @@ _CONSUMER_LOCK_RULES = OpRules(
     max_external_authenticates=12,
     allow_management_key_change=True,
     level_fallback=True,
+    drain=True,
     sealing=True,
 )
 
@@ -225,6 +237,7 @@ _CONSUMER_LOCK_DRY_RUN_RULES = OpRules(
     max_initialize_updates=2,
     max_external_authenticates=2,
     level_fallback=True,
+    drain=True,
     sealing=True,
 )
 

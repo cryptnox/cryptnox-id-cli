@@ -185,6 +185,13 @@ its key versions, and the state of the FIDO2 and genuineness functions, which
 stay outside the operation. The same inventory is read again afterwards and
 shown next to the service's result.
 
+When a run stops halfway after commands that change the card had reached it,
+both commands warn that the card may be half reset and say whether running
+the same command again rebuilds it; when the service reports the run as
+finished, they say that instead. After a stop |cli| makes itself, it waits up
+to 30 seconds for the service's result, and with ``--json`` the error object
+carries it as ``result``.
+
 The service's result also names the admin channel it used and, after
 ``reset``, whether the applet's contactless-administration lock was set
 (``nfc_admin_lock``). Both commands warn before asking for consent when the

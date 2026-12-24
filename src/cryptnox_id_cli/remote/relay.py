@@ -9,9 +9,11 @@ own to the card, never reassembles a chained response, and never retries. What
 the card says goes back verbatim, status word included, so the service sees the
 card exactly as a local reader would. The one thing the loop adds is refusal,
 through :class:`~cryptnox_id_cli.remote.policy.RelayPolicy`, and every refusal
-ends the operation. In a sealing operation the relay then tells the service and
-reads on, for a bounded time, until the service's result arrives, relaying
-nothing more to the card: the result may carry keys already written to it.
+ends the operation. When an operation that can leave the card partly changed
+ends this way, or because the card stopped answering, the relay tells the
+service and reads on, for a bounded time, until the service's result arrives,
+relaying nothing more to the card: the result says how far the service got, and
+may carry keys already written to the card.
 
 Relayed commands are written to the transcript with their data masked unless
 the instruction is on a short list of known-harmless reads. That is the reverse
@@ -39,17 +41,16 @@ from . import protocol as proto
 from . import refusal as rrefusal
 from .channel import RECV_TIMEOUT, FrameChannel
 from .policy import (
-    INS_CHANGE_REFERENCE_DATA,
     INS_GET_DATA_GP,
     INS_GET_DATA_PIV,
     INS_GET_RESPONSE,
     INS_GET_STATUS,
     INS_INITIALIZE_UPDATE,
-    INS_PUT_DATA,
     INS_PUT_KEY,
     INS_SELECT,
     ISD,
     PIV,
+    WRITE_INS,
     RelayPolicy,
 )
 
@@ -72,13 +73,10 @@ MAX_POW_CHALLENGES = 1
 #: Requests for owner-supplied values answered per operation.
 MAX_KEX_REQUESTS = 1
 
-#: How long, and for how many frames, a stopped sealing operation waits for the
-#: service's result.
+#: How long, and for how many frames, a stopped operation whose rules drain waits
+#: for the service's result.
 DRAIN_SECONDS = 30.0
 DRAIN_FRAMES = 16
-
-#: Instructions that change what the card holds.
-WRITE_INS: frozenset[int] = frozenset({INS_PUT_KEY, INS_PUT_DATA, INS_CHANGE_REFERENCE_DATA})
 
 #: Seconds to wait for the answer to a ping. The service answers at once: it
 #: touches neither a card nor a key.
@@ -102,7 +100,8 @@ class RelayReport:
     card_written: bool = False
     #: Key versions the PUT KEYs named, per security domain they were handed to.
     put_keys: dict[str, list[int]] = field(default_factory=dict)
-    #: A write was handed to the PIV applet: an object, its configuration or the management key.
+    #: A write was handed to the PIV applet: an object, a key, its configuration or the
+    #: management key.
     piv_written: bool = False
     #: Diagnostic outputs that failed during the operation and were switched off.
     warnings: list[str] = field(default_factory=list)
@@ -194,7 +193,7 @@ def run_operation(
     Raises a :class:`~cryptnox_id_cli.transport.errors.RemoteError` subclass on
     any failure. A result frame with ``ok`` false raises
     :class:`RemoteOperationError` carrying the service's payload. When the relay
-    stops a sealing operation itself, the error raised carries the result the
+    stops an operation whose rules drain, the error raised carries the result the
     service sent afterwards, if any, as ``result``, and so does ``report``.
 
     ``answer_kex`` encrypts the values a ``kex`` frame asks for; without it, a
@@ -302,7 +301,7 @@ def run_operation(
                     report.apdus_relayed += 1
                     policy.observe(apdu, sw1, sw2)
                 except RemoteError as exc:
-                    if sealing:
+                    if policy.rules.drain:
                         exc.result = _drain(channel, str(exc), report, log, clock)
                         if exc.result is not None:
                             report.result = exc.result

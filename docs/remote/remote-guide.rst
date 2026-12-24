@@ -88,6 +88,16 @@ Operations
    sees instructions, not targets; that limit is real and is why the FIDO2 and
    genuineness state is read before and after.
 
+   A run that ends with an error or an interrupt after commands that change
+   the card had reached it is followed by a warning that the card may be half
+   reset, with the PIV applet or its security domain missing or incomplete.
+   When |cli| stopped the run itself, for a refused command, a card that
+   stopped answering or the time limit, it first waits up to 30 seconds for
+   the service's result, and when that result reports the run as finished,
+   the warning says so and asks for the card to be read again instead. As long
+   as no PUT KEY reached the card manager, which a reset never sends, running
+   the same command again starts over and rebuilds the PIV function.
+
 ``dev-reset``
    As ``reset``, for development cards, leaving the card manager and the PIV
    security domain on the publicly documented GlobalPlatform key so the PIV
@@ -96,6 +106,14 @@ Operations
    below); a card that cannot is refused untouched. Afterwards anyone with a
    reader can install or delete applets on the card, and only Cryptnox can make
    it genuine again.
+
+   A dev-reset that ends halfway is reported the same way. Its last step puts
+   the card manager on the default key: when that command had reached the card,
+   the run may have finished, and a second ``dev-reset`` is refused untouched.
+   With ``--default-keys`` the proof uses key version 2 of the PIV security
+   domain, which the run deletes early. Running the command again is safe
+   either way: a card that cannot prove it is genuine is refused untouched,
+   and then only Cryptnox can make it genuine again.
 
 ``consumer-lock``
    Takes the card's administration keys away from everyone, Cryptnox included,

@@ -207,6 +207,12 @@ writes reached the card, |cli| warns that the card may be partly changed,
 names the keys the relayed commands could have replaced or sealed, and says
 whether a ``reset`` can still rebuild it.
 
+A ``reset`` or ``dev-reset`` that stops halfway, for example with exit code 12
+because the card stopped answering, may leave the card half reset: the PIV
+applet or its security domain may be missing. |cli| says so and whether
+running the same command again rebuilds it. For a ``reset`` it does, since a
+reset never changes the card-manager key.
+
 ``remote reset``, ``remote dev-reset`` and ``remote consumer-lock`` refuse to run non-interactively
 without ``--i-understand-this-is-irreversible``, and ``--yes`` is not
 accepted for them. ``remote attest`` refuses non-interactively without

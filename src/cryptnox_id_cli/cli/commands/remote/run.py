@@ -20,7 +20,11 @@ from cryptnox_id_cli.remote import protocol as proto
 from cryptnox_id_cli.remote import refusal as rrefusal
 from cryptnox_id_cli.remote import relay
 from cryptnox_id_cli.remote.policy import ISD, PIV, PIV_SSD, RelayPolicy
-from cryptnox_id_cli.transport.errors import RemoteConnectError, RemoteOperationError
+from cryptnox_id_cli.transport.errors import (
+    RemoteConnectError,
+    RemoteError,
+    RemoteOperationError,
+)
 from cryptnox_id_cli.transport.pcsc import is_contactless_interface
 
 from .card import Card
@@ -30,6 +34,11 @@ READ_ONLY = ("ping", "authenticate", "inspect")
 UNVERIFIED_EXIT = 17
 
 DOMAIN_NAMES = {ISD: "card manager", PIV_SSD: "PIV security domain", PIV: "PIV applet"}
+
+#: What a PUT KEY that reached the card manager means for a failed run.
+CARD_MANAGER_KEY_WRITTEN = (
+    "A PUT KEY reached the card manager, so Cryptnox may no longer be able to rebuild the card."
+)
 
 
 def endpoint(op: str) -> tuple[str, bool]:
@@ -82,11 +91,12 @@ def relay_operation(
                 stop_requested=stop_requested,
                 report=report,
             )
-    except RemoteOperationError as exc:
+    except RemoteError as exc:
         # A recognised refusal is reworded for the card holder; the service's own
         # sentence is still shown, so nothing it said is lost.
         said = rrefusal.service_text(exc.result or {})
-        if said and exc.reason != "refused":
+        refused = isinstance(exc, RemoteOperationError) and exc.reason == "refused"
+        if said and not refused:
             with contextlib.suppress(*closed_stream):
                 app.out.note(f"the service said: {escape(said)}")
         raise

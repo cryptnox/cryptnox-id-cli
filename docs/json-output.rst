@@ -305,5 +305,6 @@ carries the whole result envelope (``op``, ``endpoint``, ``dry_run``,
 success. ``remote key-sheet`` returns ``path``, ``op``,
 ``created``, ``scp``, ``uid_sha256``, ``kcv_match`` and ``keys``, which maps
 each key's name to its value: that command exists to show them. When |cli|
-stops a ``consumer-lock`` itself and the service still sends its result, the
-error object carries it as ``result``, as a ``remote_failed`` error does.
+stops a ``consumer-lock``, ``reset`` or ``dev-reset`` itself and the service
+still sends its result, the error object carries it as ``result``, as a
+``remote_failed`` error does.

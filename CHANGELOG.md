@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   interrupt ends the run after the service has locked the card, instead of losing them. When
   the card cannot be read again after the lock, the checks that need that read are left
   unchecked instead of ending the run.
+- A `remote reset` or `remote dev-reset` that stops halfway, after it changed the card, warns
+  that the card may be half reset and says whether running it again rebuilds it, instead of
+  reporting only the error. The result the service sends after a stop is shown, and carried in
+  the `--json` error object, instead of being dropped.
 - `info`, `piv status` and `report` no longer show a personalized card as partially
   personalized over a contactless reader: a PIN probe the interface refuses does not
   lower the personalization state.

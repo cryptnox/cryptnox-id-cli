@@ -42,6 +42,7 @@ from .render import (
     warn_channel,
 )
 from .run import (
+    CARD_MANAGER_KEY_WRITTEN,
     cross_check,
     endpoint,
     exit_if_unverified,
@@ -443,10 +444,7 @@ def _partly_changed_warning(modes: Modes, sheet_info: SheetInfo, report: relay.R
             "Key version 2 of the PIV security domain may already hold a key nobody keeps."
         )
     if report.card_manager_key_written:
-        parts.append(
-            "A PUT KEY reached the card manager, so Cryptnox may no longer be able to rebuild "
-            "the card."
-        )
+        parts.append(CARD_MANAGER_KEY_WRITTEN)
     else:
         parts.append(
             "The card manager key is unchanged: Cryptnox can still rebuild the card with a "
