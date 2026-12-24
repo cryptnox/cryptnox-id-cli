@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Cryptnox SA
 # SPDX-License-Identifier: LGPL-3.0-only OR LicenseRef-Commercial
 
-"""Consent gates for ``remote reset`` and ``remote dev-reset``. No socket, no card."""
+"""Consent gates and outcomes of ``remote reset`` and ``remote dev-reset``. No socket, no card."""
 
 import contextlib
 import json
@@ -16,6 +16,7 @@ from cryptnox_id_cli.cli.commands.remote import reset as remote_reset
 from cryptnox_id_cli.cli.context import AppContext
 from cryptnox_id_cli.cli.main import main as root
 from cryptnox_id_cli.remote import channel as rchannel
+from cryptnox_id_cli.transport.errors import TransportError
 
 ATR = "3BFA1300FF910131FE000031C173C84000009000D2"
 SELECT_ISD = "00A4040008A00000015100000000"
@@ -366,3 +367,164 @@ def test_a_failed_local_check_exits_17_after_the_result(wired):
     payload = json.loads(result.stdout)  # the result object, not an error object
     assert payload["verified_locally"]["cplc_uid_matches"] is False
     assert "local verification failed: cplc_uid_matches" in result.stderr
+
+
+# --------------------------------------------------------------------------- #
+# A run that stops halfway                                                    #
+# --------------------------------------------------------------------------- #
+DELETE_PIV = "80E400000D4F0BA000000308000010000100"
+DELETE_WALLET = "80E40000094F07A0000010000112"
+LOAD_BLOCK = "80E8000003C40100"
+PUT_DATA = "00DB3FFF0A5C035FC1025303AABBCC"
+GET_STATUS_ISD = "80F24000024F0000"
+PUT_KEY_ISD = "80D8018103AABBCC"
+PARTIAL = {
+    "type": "result",
+    "ok": False,
+    "op": "reset",
+    "error": "RemoteTransportError: reinstall the PIV applet failed rc=1",
+    "steps": [{"step": "wipe: delete PIV instance + package + SSD", "rc": 0}],
+}
+FINISHED = {
+    "type": "result",
+    "ok": True,
+    "op": "reset",
+    "wiped_and_reprovisioned": True,
+    "nfc_admin_lock": {"restrict_contactless_admin": False, "error": "client APDU error"},
+    "steps": [],
+}
+
+
+def cut_at(wired, monkeypatch, command, exc=None):
+    """The reader fails when the card is handed ``command``."""
+    conn = wired["conn"]
+    real = conn.transmit
+
+    def transmit(apdu):
+        if bytes(apdu).hex().upper() == command:
+            raise exc or TransportError("the reader went away")
+        return real(apdu)
+
+    monkeypatch.setattr(conn, "transmit", transmit)
+
+
+def stopped_at(*commands):
+    """The service's commands up to the one that fails, then its log line and its result."""
+    return [
+        {"type": "apdu", "hex": SELECT_ISD},
+        *({"type": "apdu", "hex": c} for c in commands),
+        {"type": "log", "msg": "reinstall the PIV applet -> rc=1"},
+        PARTIAL,
+    ]
+
+
+def plain(text):
+    return " ".join(text.split())
+
+
+@pytest.mark.parametrize("op", ["reset", "dev-reset"])
+def test_a_run_cut_after_a_write_says_the_card_may_be_half_reset_and_how_to_rebuild_it(
+    wired, monkeypatch, op
+):
+    cut_at(wired, monkeypatch, LOAD_BLOCK)
+    wired["arm"](stopped_at(DELETE_PIV, LOAD_BLOCK))
+    result = run(["remote", op, IRREVERSIBLE])
+    assert result.exit_code == 12, result.output
+    out = plain(result.output)
+    assert "the card stopped answering" in out
+    assert "the service said: RemoteTransportError: reinstall the PIV applet failed rc=1" in out
+    assert "the card may be half reset" in out
+    assert "The card-manager key is unchanged: run the same command again" in out
+
+
+def test_the_json_error_of_a_cut_reset_carries_the_services_result(wired, monkeypatch):
+    cut_at(wired, monkeypatch, LOAD_BLOCK)
+    wired["arm"](stopped_at(DELETE_PIV, LOAD_BLOCK))
+    result = run(["--json", "remote", "reset", IRREVERSIBLE])
+    assert result.exit_code == 12, result.output
+    error = json.loads(result.stdout)
+    assert error["error"] == "remote_error"
+    assert error["result"] == {k: v for k, v in PARTIAL.items() if k != "type"}
+    assert "the card may be half reset" in plain(result.stderr)
+
+
+def test_a_run_cut_before_anything_changed_does_not_warn_of_a_half_reset(wired, monkeypatch):
+    cut_at(wired, monkeypatch, GET_STATUS_ISD)
+    wired["arm"](stopped_at(GET_STATUS_ISD))
+    result = run(["remote", "reset", IRREVERSIBLE])
+    assert result.exit_code == 12, result.output
+    assert "the card stopped answering" in plain(result.output)
+    assert "half reset" not in plain(result.output)
+
+
+def test_an_interrupt_after_a_write_says_the_card_may_be_half_reset(wired, monkeypatch):
+    cut_at(wired, monkeypatch, LOAD_BLOCK, KeyboardInterrupt())
+    wired["arm"](stopped_at(DELETE_PIV, LOAD_BLOCK))
+    result = run(["remote", "reset", IRREVERSIBLE])
+    assert result.exit_code == 1, result.output
+    assert "the card may be half reset" in plain(result.output)
+
+
+def test_a_dev_reset_cut_at_the_card_manager_key_says_it_may_have_finished(wired, monkeypatch):
+    cut_at(wired, monkeypatch, PUT_KEY_ISD)
+    wired["arm"](stopped_at(DELETE_PIV, PUT_KEY_ISD))
+    result = run(["remote", "dev-reset", IRREVERSIBLE])
+    assert result.exit_code == 12, result.output
+    out = plain(result.output)
+    assert "may already be on the public default key" in out
+    assert "a second dev-reset is refused untouched" in out
+    assert "The card-manager key is unchanged" not in out
+
+
+def test_a_reset_that_handed_the_card_manager_a_put_key_promises_no_rebuild(wired, monkeypatch):
+    cut_at(wired, monkeypatch, PUT_KEY_ISD)
+    wired["arm"](stopped_at(DELETE_PIV, PUT_KEY_ISD))
+    result = run(["remote", "reset", IRREVERSIBLE])
+    assert result.exit_code == 12, result.output
+    out = plain(result.output)
+    assert "Cryptnox may no longer be able to rebuild the card" in out
+    assert "The card-manager key is unchanged" not in out
+
+
+def test_a_dev_reset_on_key_version_2_cut_after_a_write_says_a_second_run_is_refused(
+    wired, monkeypatch
+):
+    cut_at(wired, monkeypatch, LOAD_BLOCK)
+    wired["arm"](stopped_at(DELETE_PIV, LOAD_BLOCK))
+    result = run(["remote", "dev-reset", "--default-keys", IRREVERSIBLE])
+    assert result.exit_code == 12, result.output
+    out = plain(result.output)
+    assert "key version 2 of its PIV security domain, which the run may already have deleted" in out
+    assert "Running the same command again is safe" in out
+    assert "The card-manager key is unchanged" not in out
+
+
+def test_a_reset_the_relay_stops_after_a_write_warns_and_keeps_the_services_result(wired):
+    wired["arm"](stopped_at(DELETE_PIV, DELETE_WALLET))
+    result = run(["--json", "remote", "reset", IRREVERSIBLE])
+    assert result.exit_code == 15, result.output
+    error = json.loads(result.stdout)
+    assert error["error"] == "remote_policy"
+    assert error["result"] == {k: v for k, v in PARTIAL.items() if k != "type"}
+    assert "the card may be half reset" in plain(result.stderr)
+
+
+def test_a_stopped_run_the_service_reports_finished_is_not_called_half_reset(wired, monkeypatch):
+    cut_at(wired, monkeypatch, PUT_DATA)
+    wired["arm"](
+        [
+            {"type": "apdu", "hex": SELECT_ISD},
+            {"type": "apdu", "hex": DELETE_PIV},
+            {"type": "apdu", "hex": SELECT_PIV},
+            {"type": "apdu", "hex": PUT_DATA},
+            {"type": "log", "msg": "WARNING: could not set the applet NFC admin lock"},
+            FINISHED,
+        ]
+    )
+    result = run(["remote", "reset", IRREVERSIBLE])
+    assert result.exit_code == 12, result.output
+    out = plain(result.output)
+    assert "the service reports the reset as finished" in out
+    assert "read it with `cryptnox-id info` before running anything again" in out
+    assert "contactless-administration lock" in out
+    assert "half reset" not in out
