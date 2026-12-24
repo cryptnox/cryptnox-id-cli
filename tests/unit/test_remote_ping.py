@@ -226,7 +226,6 @@ def test_a_refused_ping_exits_16_with_its_reason(service):
     assert error["retry_in_seconds"] == 42
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="the TLS setup's OSError escapes")
 def test_a_key_log_file_that_cannot_be_written_exits_13(monkeypatch, tmp_path, no_reader):
     monkeypatch.setattr(
         "websockets.sync.client.connect", lambda url, **kwargs: pytest.fail("connected")

@@ -63,7 +63,10 @@ machine token (see :doc:`/json-output`).
    * - 13
      - ``remote_connect``
      - The remote PIV service could not be reached, or the TLS handshake
-       failed.
+       failed. Also used when a setting in the environment stops the
+       connection: an ``SSLKEYLOGFILE`` that cannot be written, a proxy URL
+       that is not valid, or a SOCKS proxy without the ``python-socks``
+       package.
    * - 14
      - ``remote_protocol``
      - The remote PIV service sent something the client cannot interpret

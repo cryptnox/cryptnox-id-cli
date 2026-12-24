@@ -16,6 +16,7 @@ clear message rather than a hung command.
 from __future__ import annotations
 
 import contextlib
+import os
 import ssl
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -160,7 +161,17 @@ def open_channel(
     parsed = urlparse(url)
     context = ssl_context
     if parsed.scheme == "wss" and context is None:
-        context = default_ssl_context()
+        try:
+            context = default_ssl_context()
+        except OSError as exc:
+            reason = exc.strerror or str(exc)
+            keylog = os.environ.get("SSLKEYLOGFILE")
+            raise RemoteConnectError(
+                f"could not set up TLS: SSLKEYLOGFILE names {keylog!r}, which cannot be "
+                f"written: {reason}"
+                if keylog and exc.filename == keylog
+                else f"could not set up TLS: {reason}"
+            ) from exc
 
     try:
         connection = connect(
@@ -181,6 +192,15 @@ def open_channel(
             f"the service did not answer within {connect_timeout:g} seconds"
         ) from exc
     except WebSocketException as exc:
+        raise RemoteConnectError(f"could not open a connection to the service: {exc}") from exc
+    # A SOCKS proxy from the environment needs python-socks.
+    except ImportError as exc:
+        raise RemoteConnectError(
+            f"could not open a connection to the service: {exc}; to connect without the "
+            f"proxy, add {parsed.hostname} to no_proxy"
+        ) from exc
+    # A proxy URL from the environment that does not parse.
+    except ValueError as exc:
         raise RemoteConnectError(f"could not open a connection to the service: {exc}") from exc
     except OSError as exc:
         raise RemoteConnectError(f"could not reach the service: {exc}") from exc
