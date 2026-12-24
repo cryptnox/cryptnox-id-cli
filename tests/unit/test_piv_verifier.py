@@ -23,7 +23,7 @@ from _cardfakes import (
 
 from cryptnox_id_cli.applets.piv import verifier
 from cryptnox_id_cli.applets.piv.piv import PivApplet
-from cryptnox_id_cli.applets.piv.verifier import Interface, Verdict
+from cryptnox_id_cli.applets.piv.verifier import Interface, ValueState, ValueStates, Verdict
 from cryptnox_id_cli.transport.errors import CryptnoxError, InputError, StatusWordError
 from cryptnox_id_cli.transport.pcsc import CardSession
 
@@ -264,6 +264,99 @@ def test_a_status_the_caller_already_read_costs_no_extra_command():
     assert card.status_reads == 0
     assert probe.puk.verdict is Verdict.BLOCKED
     assert probe.pin.interface == "contact"
+
+
+# ------------------------------------------------------------------- value probe #
+PIN_VALUE_PROBE, PUK_VALUE_PROBE = "0020008001FF", "0020008101FF"
+SET, NEVER_SET = ValueState.SET, ValueState.NEVER_SET
+NO_VERIFIER, UNKNOWN = ValueState.NO_VERIFIER, ValueState.UNKNOWN
+
+
+def _values_sent(card: Card) -> list[str]:
+    return [frame for frame in card.frames if frame[2:4] == "20" and len(frame) > 8]
+
+
+@pytest.mark.parametrize(
+    ("status_sw", "value_sw", "state"),
+    [
+        (0x63C6, 0x6A80, SET),
+        (0x63C6, 0x6A88, NEVER_SET),
+        (0x63C0, 0x6A80, SET),
+        (0x6983, 0x6A80, SET),
+        (0x6983, 0x6A88, NEVER_SET),
+        (0x63C6, 0x63C5, UNKNOWN),
+        (0x63C6, 0x6F00, UNKNOWN),
+    ],
+    ids=["set", "never-set", "no-retry-limit", "blocked", "blocked-never-set", "compared", "other"],
+)
+def test_a_one_byte_value_tells_whether_a_verifier_holds_one(status_sw, value_sw, state):
+    card = Card(value_sw, probe={0x80: status_sw, 0x81: 0x6A88}, status=PIV_STATUS_CONTACT)
+    assert verifier.value_states(_piv(card)) == ValueStates(pin=state, puk=NO_VERIFIER)
+    assert _values_sent(card) == [PIN_VALUE_PROBE]
+
+
+@pytest.mark.parametrize(
+    ("status_sw", "status", "reader", "state"),
+    [
+        (0x6A88, None, CONTACT_READER, NO_VERIFIER),
+        (0x9000, None, CONTACT_READER, SET),
+        (0x63C1, None, CONTACT_READER, UNKNOWN),
+        (0x6983, PIV_STATUS_CONTACTLESS, PICC_READER, UNKNOWN),
+        (0x6982, PIV_STATUS_CONTACTLESS, PICC_READER, UNKNOWN),
+        (0x6F00, None, CONTACT_READER, UNKNOWN),
+    ],
+    ids=["no-verifier", "verified", "one-try-left", "no-tries-here", "refused-here", "other"],
+)
+def test_no_value_is_sent_where_the_probe_settles_it_or_a_try_is_at_stake(
+    status_sw, status, reader, state
+):
+    card = Card(0x6A80, probe={0x80: status_sw, 0x81: status_sw}, status=status)
+    assert verifier.value_states(_piv(card, reader)) == ValueStates(state, state)
+    assert _values_sent(card) == []
+
+
+def test_each_verifier_is_asked_under_its_own_reference():
+    card = Card(0x6A80, probe={0x80: 0x63C6, 0x81: 0x63C6})
+    assert verifier.value_states(_piv(card)) == ValueStates(pin=SET, puk=SET)
+    assert _values_sent(card) == [PIN_VALUE_PROBE, PUK_VALUE_PROBE]
+
+
+def test_a_puk_that_cannot_be_probed_is_left_unknown():
+    card = _PukGone(0x6A80, probe={0x80: 0x63C3})
+    assert verifier.value_states(_piv(card)) == ValueStates(pin=SET, puk=UNKNOWN)
+
+
+class _ValueProbeGone(Card):
+    """Fails the one-byte value probe of one verifier."""
+
+    def __init__(self, *args, gone: str, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.gone = gone
+
+    def transmit(self, apdu):
+        if bytes(apdu).hex().upper() == self.gone:
+            raise CryptnoxError("gone")
+        return super().transmit(apdu)
+
+
+@pytest.mark.parametrize(
+    ("gone", "states"),
+    [
+        (PIN_VALUE_PROBE, ValueStates(pin=UNKNOWN, puk=NEVER_SET)),
+        (PUK_VALUE_PROBE, ValueStates(pin=NEVER_SET, puk=UNKNOWN)),
+    ],
+    ids=["pin", "puk"],
+)
+def test_a_failed_value_probe_costs_only_its_own_verifier(gone, states):
+    card = _ValueProbeGone(0x6A88, probe={0x80: 0x63C6, 0x81: 0x63C6}, gone=gone)
+    assert verifier.value_states(_piv(card)) == states
+
+
+def test_value_states_name_the_verifiers_by_what_is_known():
+    states = ValueStates(pin=NEVER_SET, puk=NO_VERIFIER)
+    assert (states.unset, states.missing, states.unknown) == (["PIN", "PUK"], ["PUK"], [])
+    states = ValueStates(pin=SET, puk=UNKNOWN)
+    assert (states.unset, states.missing, states.unknown) == ([], [], ["PUK"])
 
 
 # ------------------------------------------------------- VERIFY / CRD / RRC rows #

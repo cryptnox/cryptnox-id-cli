@@ -24,9 +24,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already in use, or an application that lets anyone create files while its key settings
   cannot change. SDM files set up with 1.3.0 stay writable by anyone; delete the application
   and set it up again.
+- `remote consumer-lock` with `--ssd-key1 seal`, the default, refuses a card whose PIN or PUK
+  holds no value, before the service is contacted: after the lock a PUK could never be given
+  one, and a PIN only with the PUK. Set both first, or keep key version 1 with
+  `--ssd-key1 keep` or `provided`.
 
 ### Fixed
 
+- `remote consumer-lock` keeps the keys it delivered when a card error, a closed terminal or an
+  interrupt ends the run after the service has locked the card, instead of losing them. When
+  the card cannot be read again after the lock, the checks that need that read are left
+  unchecked instead of ending the run.
 - `info`, `piv status` and `report` no longer show a personalized card as partially
   personalized over a contactless reader: a PIN probe the interface refuses does not
   lower the personalization state.

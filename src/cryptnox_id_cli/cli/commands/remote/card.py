@@ -10,9 +10,12 @@ PIV applet says whether it leaves it selected or re-reads the CPLC last.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TypeVar
 
 from cryptnox_id_cli.applets.piv import inventory as inventory_mod
+from cryptnox_id_cli.applets.piv import verifier
 from cryptnox_id_cli.applets.piv.piv import PivApplet
 from cryptnox_id_cli.cli.commands.info import _read_cplc
 from cryptnox_id_cli.cli.commands.piv.primitives import SLOT_CERT_OBJECT, _read_cert_der
@@ -27,6 +30,8 @@ from cryptnox_id_cli.util import tlv
 #: How the two builds are named to the holder, by the service's ``piv_variant`` value.
 BUILD_NAMES = {"fips": "FIPS-mode build", "fipsoff": "build with FIPS mode off"}
 ATTESTATION_CONTAINER = "attestation-cert"  # 5FC120, the one container the service writes
+
+_T = TypeVar("_T")
 
 
 @dataclass
@@ -145,6 +150,30 @@ def inventory(card: Card) -> dict[str, object]:
     }
 
 
+def _on_piv(card: Card, read: Callable[[PivApplet], _T], default: _T) -> _T:
+    """What ``read`` returns from the PIV applet; ``default`` when it is absent or refuses.
+
+    Leaves the card manager selected afterwards.
+    """
+    piv = PivApplet(card.session)
+    try:
+        piv.select()
+        result = read(piv)
+    except CryptnoxError:
+        result = default
+    _read_cplc(card.session)
+    return result
+
+
+def verifier_value_states(card: Card) -> verifier.ValueStates:
+    """Whether the PIN and the PUK hold a value, read key-free and without spending a try.
+
+    Leaves the card manager selected afterwards.
+    """
+    unknown = verifier.ValueStates(verifier.ValueState.UNKNOWN, verifier.ValueState.UNKNOWN)
+    return _on_piv(card, verifier.value_states, unknown)
+
+
 def read_certificates(card: Card, slot: int) -> tuple[bytes | None, bytes | None]:
     """The slot's certificate and the attestation container, read locally.
 
@@ -170,11 +199,5 @@ def piv_finalized(card: Card) -> bool:
 
     Leaves the card manager selected afterwards.
     """
-    piv = PivApplet(card.session)
-    try:
-        piv.select()
-        status = inventory_mod.read_status(piv)
-    except CryptnoxError:
-        status = None
-    _read_cplc(card.session)
+    status = _on_piv(card, inventory_mod.read_status, None)
     return bool(status is not None and status.secured)

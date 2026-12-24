@@ -4,15 +4,19 @@
 """The PIV PIN (80) and PUK (81): the cardholder commands that present or probe them,
 and what the applet's answers to those commands mean.
 
-This is the only place that sends VERIFY (with a value and as the empty status
-probe), cardholder CHANGE REFERENCE DATA and RESET RETRY COUNTER for the PIN and
-PUK, and the only place that reads their status words. The rules follow the PIV applet:
+This is the only place that sends VERIFY (with a value, as the empty status probe
+and as the one-byte value probe), cardholder CHANGE REFERENCE DATA and RESET RETRY
+COUNTER for the PIN and PUK, and the only place that reads their status words. The
+rules follow the PIV applet:
 
 * ``63C0`` comes only from a verifier with no retry limit; an exhausted counter
   answers ``6983``.
 * ``6983`` is a block on the contact interface. Over contactless it means that
   interface has no tries left, while the contact interface may still have some.
 * ``6982`` is the verifier's access rule refusing this interface.
+* The empty probe also answers the try count of a verifier never given a value. A
+  value of the wrong length tells the two apart: the applet looks for a value first
+  (``6A88`` without one), then at the length (``6A80``), and compares nothing.
 
 The applet's interface report is read only when an answer depends on it, never
 from the verifier listing, and never with another VERIFY: every VERIFY, the probe
@@ -308,6 +312,42 @@ class Probe:
         return out
 
 
+class ValueState(str, Enum):
+    """Whether a verifier holds a value, as far as the card says without a try being spent."""
+
+    SET = "set"
+    NEVER_SET = "never_set"
+    NO_VERIFIER = "no_verifier"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class ValueStates:
+    """The value state of the PIN and of the PUK."""
+
+    pin: ValueState
+    puk: ValueState
+
+    def _labels(self, *states: ValueState) -> list[str]:
+        pairs = ((PIN, self.pin), (PUK, self.puk))
+        return [_LABEL[ref] for ref, state in pairs if state in states]
+
+    @property
+    def unset(self) -> list[str]:
+        """The labels of the verifiers that hold no value."""
+        return self._labels(ValueState.NEVER_SET, ValueState.NO_VERIFIER)
+
+    @property
+    def missing(self) -> list[str]:
+        """The labels of the verifiers the card does not have."""
+        return self._labels(ValueState.NO_VERIFIER)
+
+    @property
+    def unknown(self) -> list[str]:
+        """The labels of the verifiers whose state the card did not give."""
+        return self._labels(ValueState.UNKNOWN)
+
+
 def refused_note(pin: Outcome | None, puk: Outcome | None) -> str | None:
     """Why the PIN or PUK state cannot be read here, when the card refused a probe."""
     for outcome in (pin, puk):
@@ -371,6 +411,32 @@ def status(
         return Probe(pin, None)
     usable = pin.verdict in _PIN_ANSWERED
     return Probe(pin, _judge(Op.STATUS, PUK, puk_sw, lookup, pin_usable=usable))
+
+
+def value_states(piv: PivApplet) -> ValueStates:
+    """Whether the PIN and the PUK were ever given a value, without spending a try."""
+    probe = status(piv, partial=True)
+    return ValueStates(_value_state(piv, probe.pin), _value_state(piv, probe.puk))
+
+
+def _value_state(piv: PivApplet, probed: Outcome | None) -> ValueState:
+    if probed is None:
+        return ValueState.UNKNOWN
+    if probed.verdict is Verdict.NOT_CONFIGURED:
+        return ValueState.NO_VERIFIER
+    if probed.verdict is Verdict.OK:
+        return ValueState.SET
+    if probed.verdict not in (Verdict.TRIES_LEFT, Verdict.NO_RETRY_LIMIT, Verdict.BLOCKED):
+        return ValueState.UNKNOWN
+    # A card that compared the value after all would spend the last try.
+    if probed.tries == 1:
+        return ValueState.UNKNOWN
+    apdu = APDU(0x00, c.INS_VERIFY, 0x00, probed.ref, data=_PAD)
+    try:
+        sw = piv.session.transmit(apdu, context="VERIFY (value probe)").sw
+    except CryptnoxError:
+        return ValueState.UNKNOWN
+    return _VALUE_PROBE_ANSWERS.get(sw, ValueState.UNKNOWN)
 
 
 def verify(piv: PivApplet, value: bytes, ref: int = PIN) -> Outcome:
@@ -494,6 +560,9 @@ _PIN_ANSWERED = (
     Verdict.NO_RETRY_LIMIT,
     Verdict.NO_TRIES_ON_INTERFACE,
 )
+
+#: A one-byte value is refused for its length where a value is held, not found where none is.
+_VALUE_PROBE_ANSWERS = {0x6A80: ValueState.SET, 0x6A88: ValueState.NEVER_SET}
 
 
 def _refused_text(refused_ref: int, sw: int, facts: _InterfaceFacts, *, puk_alone: bool) -> str:

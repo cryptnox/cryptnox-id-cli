@@ -304,6 +304,13 @@ prints to the terminal only and is refused when standard error is not one.
 Values you supply come from the environment or a masked prompt, never from the
 command line.
 
+With ``--ssd-key1 seal`` the lock is refused, before the service is contacted,
+while the card's PIN or PUK holds no value: after the lock a PUK without a
+value could never be given one, and a PIN only with the PUK. Set both first,
+with ``piv perso set-pin`` and ``piv perso set-puk``, after ``piv perso
+load-config --profile cryptnox-default`` on a card that has no PIV structure
+yet.
+
 Under the global ``--dry-run`` the service checks the card and returns its plan
 without changing anything, and no confirmation is asked. The relay then admits
 reads, the authentication of each security domain and the 9B handshake, and

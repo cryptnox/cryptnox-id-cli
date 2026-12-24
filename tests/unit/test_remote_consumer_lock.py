@@ -25,6 +25,7 @@ from test_remote_gates import (
 from cryptnox_id_cli.cli.commands.remote import consumer_lock as remote_cmd
 from cryptnox_id_cli.cli.context import AppContext
 from cryptnox_id_cli.cli.main import main as root
+from cryptnox_id_cli.output.render import Output
 from cryptnox_id_cli.remote import channel as rchannel
 from cryptnox_id_cli.remote import keysheet, relay
 from cryptnox_id_cli.remote import policy as pol
@@ -51,6 +52,8 @@ PUT_KEY = "84D8018118" + "AA" * 24
 SELECT_PIV = "00A404000BA00000030800001000010000"
 CRD_9B = "8424089B12" + "00" * 18
 VERIFY_PIN = "0020008008" + "FF" * 8
+PIN_STATUS_PROBE, PUK_STATUS_PROBE = "00200080", "00200081"
+PIN_VALUE_PROBE, PUK_VALUE_PROBE = "0020008001FF", "0020008101FF"
 
 NEW_KVN1 = "00112233445566778899AABBCCDDEEFF"
 NEW_9B = "0F0E0D0C0B0A09080706050403020100"
@@ -322,6 +325,10 @@ def wired(monkeypatch, mock_connection):
             KEY_INFO: f"{KEY_INFO_ONE}|9000",
             "00A4040000": "|9000",
             CRD_9B: "|9000",
+            PIN_STATUS_PROBE: "|63C6",
+            PUK_STATUS_PROBE: "|63C6",
+            PIN_VALUE_PROBE: "|6A80",
+            PUK_VALUE_PROBE: "|6A80",
         },
         [],
     )
@@ -705,6 +712,178 @@ def test_no_consent_no_lock(wired, tmp_path, monkeypatch):
     assert "--i-understand-this-is-irreversible" in result.output
     assert "url" not in wired
     assert not out.exists()
+
+
+# --------------------------------------------------------------------------- #
+# The PIN and the PUK come first                                              #
+# --------------------------------------------------------------------------- #
+NO_VERIFIERS = {PIN_STATUS_PROBE: "|6A88", PUK_STATUS_PROBE: "|6A88"}
+NEVER_SET = {PIN_VALUE_PROBE: "|6A88", PUK_VALUE_PROBE: "|6A88"}
+OK_RESULT = {"type": "result", "ok": True, "cplc_uid": CARD_UID, "key_sheet": None}
+LOAD_CONFIG = "`piv perso load-config --profile cryptnox-default`"
+SET_PIN, SET_PUK = "`piv perso set-pin`", "`piv perso set-puk`"
+
+
+def sent_to(conn, monkeypatch) -> list[str]:
+    """Every command the card receives from here on, as uppercase hex."""
+    frames: list[str] = []
+    real = conn.transmit
+
+    def transmit(apdu_bytes):
+        frames.append(bytes(apdu_bytes).hex().upper())
+        return real(apdu_bytes)
+
+    monkeypatch.setattr(conn, "transmit", transmit)
+    return frames
+
+
+@pytest.mark.parametrize(
+    ("answers", "named", "steps"),
+    [
+        (NO_VERIFIERS, "PIN and PUK hold no value", [LOAD_CONFIG, SET_PIN, SET_PUK]),
+        (NEVER_SET, "PIN and PUK hold no value", [SET_PIN, SET_PUK]),
+        ({PIN_VALUE_PROBE: "|6A88"}, "PIN holds no value", [SET_PIN]),
+        ({PUK_VALUE_PROBE: "|6A88"}, "PUK holds no value", [SET_PUK]),
+        ({PUK_STATUS_PROBE: "|6A88"}, "PUK holds no value", [LOAD_CONFIG, SET_PUK]),
+    ],
+    ids=["as-shipped", "structure-only", "pin", "puk", "puk-verifier-missing"],
+)
+def test_a_seal_is_refused_while_the_pin_or_the_puk_holds_no_value(
+    wired, tmp_path, monkeypatch, answers, named, steps
+):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+    wired["conn"]._exchanges.update(answers)
+    wired["arm"]([])
+    result = run([*LOCK, "--sheet-out", str(out)])
+    assert result.exit_code == 1, result.output
+    text = " ".join(result.output.split())
+    assert f"the card's {named}. After a lock with --ssd-key1 seal" in text
+    assert "a PUK without a value could never be given one, and a PIN only with the PUK" in text
+    assert f"First run {', then '.join(steps)}, or keep key version 1" in text
+    assert "url" not in wired
+    assert not out.exists()
+
+
+def test_the_refusal_is_one_error_object_in_json(wired, tmp_path, monkeypatch):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    wired["conn"]._exchanges.update(NO_VERIFIERS)
+    wired["arm"]([])
+    result = run(["--json", *LOCK, "--sheet-out", str(tmp_path / "card.cnxks")])
+    assert result.exit_code == 1, result.output
+    error = json.loads(result.stdout)
+    assert error["error"] == "error"
+    assert "The service was not contacted and the card is unchanged." in error["message"]
+
+
+def test_a_dry_run_is_refused_as_the_lock_would_be(wired):
+    wired["conn"]._exchanges[PIN_VALUE_PROBE] = "|6A88"
+    wired["arm"]([])
+    result = run(["--dry-run", "remote", "consumer-lock"])
+    assert result.exit_code == 1, result.output
+    assert "PIN holds no value" in " ".join(result.output.split())
+    assert "url" not in wired
+
+
+def test_a_pin_without_a_value_is_refused_even_when_the_puk_cannot_be_read(wired, monkeypatch):
+    wired["conn"]._exchanges[PIN_VALUE_PROBE] = "|6A88"
+    failing_on(wired["conn"], PUK_VALUE_PROBE, monkeypatch)
+    wired["arm"]([])
+    result = run(["--dry-run", "remote", "consumer-lock"])
+    assert result.exit_code == 1, result.output
+    assert "the card's PIN holds no value" in " ".join(result.output.split())
+    assert "url" not in wired
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        [*LOCK, "--ssd-key1", "provided", "--mgmt-key", "skip"],
+        ["--dry-run", "remote", "consumer-lock", "--ssd-key1", "keep"],
+    ],
+    ids=["provided", "keep"],
+)
+def test_a_lock_that_leaves_key_version_1_usable_sends_the_card_nothing_more(
+    wired, monkeypatch, args
+):
+    monkeypatch.setenv(remote_cmd.PROVIDED_SSD_KEY1_ENV, NEW_KVN1)
+    wired["conn"]._exchanges.update(NEVER_SET)
+    frames = sent_to(wired["conn"], monkeypatch)
+    wired["arm"]([OK_RESULT])
+    result = run(args)
+    assert result.exit_code == 0, result.output
+    assert "url" in wired
+    assert "holds no value" not in result.output
+    assert PIN_VALUE_PROBE not in frames and PUK_VALUE_PROBE not in frames
+    # One status probe by the read before the run and one by the read after it.
+    assert frames.count(PIN_STATUS_PROBE) == frames.count(PUK_STATUS_PROBE) == 2
+
+
+@pytest.mark.parametrize(
+    ("answers", "named", "not_sent"),
+    [
+        ({PIN_STATUS_PROBE: "|6982"}, "PIN holds a value", [PIN_VALUE_PROBE]),
+        ({PUK_STATUS_PROBE: "|63C1"}, "PUK holds a value", [PUK_VALUE_PROBE]),
+        ({PIN_VALUE_PROBE: "|6F00", PUK_VALUE_PROBE: "|6F00"}, "PIN and PUK hold a value", []),
+    ],
+    ids=["refused-on-the-interface", "one-try-left", "unexpected-answer"],
+)
+def test_a_state_the_card_does_not_give_is_a_warning(wired, monkeypatch, answers, named, not_sent):
+    monkeypatch.setattr(remote_cmd, "_stderr_is_terminal", lambda: True)
+    wired["conn"]._exchanges.update(answers)
+    frames = sent_to(wired["conn"], monkeypatch)
+    wired["arm"]([delivered(sheet(), ok=True)])
+    result = run([*LOCK, "--show-once"])
+    assert result.exit_code == 0, result.output
+    text = " ".join(result.output.split())
+    assert f"could not read whether the card's {named}. After a lock with" in text
+    assert "If one may hold none, do not go on: set it first, or keep key version 1" in text
+    assert "url" in wired
+    assert not set(not_sent) & set(frames)
+
+
+@pytest.mark.parametrize(
+    ("command", "named"),
+    [
+        (PIN_STATUS_PROBE, "PIN and PUK hold a value"),
+        (PUK_STATUS_PROBE, "PUK holds a value"),
+        (PIN_VALUE_PROBE, "PIN holds a value"),
+    ],
+    ids=["pin-status", "puk-status", "pin-value"],
+)
+def test_a_card_error_during_the_read_is_a_warning_too(wired, monkeypatch, command, named):
+    monkeypatch.setattr(remote_cmd, "_stderr_is_terminal", lambda: True)
+    failing_on(wired["conn"], command, monkeypatch)
+    wired["arm"]([delivered(sheet(), ok=True)])
+    result = run([*LOCK, "--show-once"])
+    assert result.exit_code == 0, result.output
+    assert f"could not read whether the card's {named}." in " ".join(result.output.split())
+
+
+def test_a_blocked_pin_that_holds_a_value_does_not_stop_the_lock(wired, monkeypatch):
+    monkeypatch.setattr(remote_cmd, "_stderr_is_terminal", lambda: True)
+    wired["conn"]._exchanges[PIN_STATUS_PROBE] = "|6983"
+    frames = sent_to(wired["conn"], monkeypatch)
+    wired["arm"]([delivered(sheet(), ok=True)])
+    result = run([*LOCK, "--show-once"])
+    assert result.exit_code == 0, result.output
+    assert "could not read" not in result.output
+    assert PIN_VALUE_PROBE in frames
+
+
+def test_the_card_manager_is_selected_again_before_the_service_starts(wired, monkeypatch):
+    monkeypatch.setattr(remote_cmd, "_stderr_is_terminal", lambda: True)
+    frames = sent_to(wired["conn"], monkeypatch)
+    wired["arm"]([delivered(sheet(), ok=True)])
+    result = run([*LOCK, "--show-once"])
+    assert result.exit_code == 0, result.output
+    assert frames[frames.index(PUK_VALUE_PROBE) + 1 :][:2] == [SELECT_ISD, CPLC_CMD]
+
+
+def test_the_help_says_the_pin_and_the_puk_come_first():
+    text = " ".join(run(["remote", "consumer-lock", "--help"]).output.split())
+    assert "Set the PIN and the PUK first" in text
+    assert "refused while one holds no value" in text
 
 
 def test_the_warning_names_what_is_lost(wired, monkeypatch):
@@ -1231,6 +1410,7 @@ def test_a_refusal_answers_the_service_and_reads_its_result():
     assert "INS E4" in refusals[0]["error"]
     assert report.log_lines == ["consumer-lock FAILED at stage ssd_kvn1"]
     assert caught.value.to_dict()["result"]["recovery"] == "retry"
+    assert report.result == caught.value.result
 
 
 def test_a_card_error_is_reported_to_the_service_and_its_result_read():
@@ -1608,3 +1788,181 @@ def test_a_failing_transcript_is_warned_about_after_the_lock(wired, monkeypatch)
     result = run([*LOCK, "--show-once"])
     assert result.exit_code == 0, result.output
     assert "switched off and the operation carried on" in " ".join(result.output.split())
+
+
+# --------------------------------------------------------------------------- #
+# After the relay: the delivered keys come first                              #
+# --------------------------------------------------------------------------- #
+def after_read_raises(monkeypatch, exc):
+    """The card read after the run raises ``exc``; the read before it works."""
+    real = remote_cmd.inventory
+    calls = {"n": 0}
+
+    def inventory(card):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise exc
+        return real(card)
+
+    monkeypatch.setattr(remote_cmd, "inventory", inventory)
+    return calls
+
+
+def counted_reads(monkeypatch):
+    real = remote_cmd.inventory
+    calls = {"n": 0}
+
+    def inventory(card):
+        calls["n"] += 1
+        return real(card)
+
+    monkeypatch.setattr(remote_cmd, "inventory", inventory)
+    return calls
+
+
+def while_saving(monkeypatch, action):
+    """Run ``action`` inside the key sheet write, before the file is written."""
+    real_write = remote_cmd._SheetFile.write
+
+    def write(self, payload_sheet):
+        action()
+        real_write(self, payload_sheet)
+
+    monkeypatch.setattr(remote_cmd._SheetFile, "write", write)
+
+
+def dead_terminal_once_the_relay_starts(monkeypatch, exc):
+    """Every message fails with ``exc`` once the relay has started, as on a closed stream."""
+    state = {"dead": False}
+    real_run = relay.run_operation
+
+    def run_operation(*args, **kwargs):
+        state["dead"] = True
+        return real_run(*args, **kwargs)
+
+    monkeypatch.setattr(relay, "run_operation", run_operation)
+    for name in ("note", "warn", "error"):
+        real = getattr(Output, name)
+
+        def failing(self, message, _real=real):
+            if state["dead"]:
+                raise exc
+            return _real(self, message)
+
+        monkeypatch.setattr(Output, name, failing)
+
+
+CLOSED_STREAMS = [OSError(5, "Input/output error"), SystemExit(1)]
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+def test_a_card_error_after_the_lock_keeps_the_keys(wired, tmp_path, monkeypatch, as_json):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+    wired["arm"]([*SCRIPT, delivered(sheet(), ok=True, stage="done")])
+    calls = after_read_raises(monkeypatch, TransportError("the card was removed"))
+    result = run([*(["--json"] if as_json else []), *LOCK, "--sheet-out", str(out)])
+    assert result.exit_code == 0, result.output
+    assert calls["n"] == 2
+    assert keysheet.open_file(out.read_bytes(), "sheet pass") == sheet()
+    assert "not read again after the run (the card was removed)" in " ".join(result.output.split())
+    if as_json:
+        payload = json.loads(result.stdout)
+        assert payload["after"] is None
+        assert payload["verified_locally"]["piv_present_after"] is None
+        assert payload["verified_locally"]["piv_ssd_present_after"] is None
+    else:
+        assert "After (read locally)" not in result.stdout
+
+
+def test_an_interrupt_after_the_lock_keeps_the_keys(wired, tmp_path, monkeypatch):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+    wired["arm"]([*SCRIPT, delivered(sheet(), ok=True, stage="done")])
+    after_read_raises(monkeypatch, KeyboardInterrupt())
+    result = run([*LOCK, "--sheet-out", str(out)])
+    assert result.exit_code != 0
+    assert keysheet.open_file(out.read_bytes(), "sheet pass") == sheet()
+
+
+def test_signals_stay_held_while_the_keys_are_saved(wired, tmp_path, monkeypatch):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+    seen: dict = {}
+
+    def interrupt_once():
+        seen["sigterm"] = signal.getsignal(signal.SIGTERM)
+        seen["sighup"] = signal.getsignal(signal.SIGHUP) if hasattr(signal, "SIGHUP") else None
+        signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+
+    while_saving(monkeypatch, interrupt_once)
+    wired["arm"]([*SCRIPT, delivered(sheet(), ok=True, stage="done")])
+    result = run([*LOCK, "--sheet-out", str(out)])
+    assert result.exit_code == 0, result.output
+    assert keysheet.open_file(out.read_bytes(), "sheet pass") == sheet()
+    assert callable(seen["sigterm"])
+    if hasattr(signal, "SIGHUP"):
+        assert seen["sighup"] is signal.SIG_IGN
+    assert "After (read locally)" in result.stdout
+
+
+@pytest.mark.parametrize("signum", ["SIGTERM", "second SIGINT"])
+def test_a_stop_request_while_the_keys_are_saved_skips_the_read_after(
+    wired, tmp_path, monkeypatch, signum
+):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+
+    def stop():
+        if signum == "SIGTERM":
+            signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+        else:
+            for _ in range(2):
+                signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+
+    while_saving(monkeypatch, stop)
+    calls = counted_reads(monkeypatch)
+    wired["arm"]([*SCRIPT, delivered(sheet(), ok=True, stage="done")])
+    result = run(["--json", *LOCK, "--sheet-out", str(out)])
+    assert result.exit_code == 0, result.output
+    assert keysheet.open_file(out.read_bytes(), "sheet pass") == sheet()
+    assert calls["n"] == 1
+    payload = json.loads(result.stdout)
+    assert payload["after"] is None
+    assert payload["verified_locally"]["piv_present_after"] is None
+    assert "a stop was requested first" in " ".join(result.stderr.split())
+
+
+@pytest.mark.parametrize("exc", CLOSED_STREAMS, ids=["OSError", "SystemExit"])
+def test_a_closed_terminal_at_the_end_of_the_relay_keeps_the_keys(
+    wired, tmp_path, monkeypatch, exc
+):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+    dead_terminal_once_the_relay_starts(monkeypatch, exc)
+    wired["arm"]([*SCRIPT, delivered(sheet(), ok=True, stage="done")])
+    run([*LOCK, "--sheet-out", str(out)])
+    assert keysheet.open_file(out.read_bytes(), "sheet pass") == sheet()
+
+
+@pytest.mark.parametrize("exc", CLOSED_STREAMS, ids=["OSError", "SystemExit"])
+def test_a_closed_terminal_after_a_stopped_lock_keeps_the_keys(wired, tmp_path, monkeypatch, exc):
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+    failing_on(wired["conn"], PUT_KEY, monkeypatch)
+    dead_terminal_once_the_relay_starts(monkeypatch, exc)
+    wired["arm"]([*SCRIPT, partial_result()])
+    run([*LOCK, "--sheet-out", str(out)])
+    assert keysheet.open_file(out.read_bytes(), "sheet pass") == sheet()
+
+
+def test_a_closed_stderr_still_gives_the_json_result(wired, tmp_path, monkeypatch):
+    """In JSON mode messages go to stderr; losing it must not cost the result on stdout."""
+    monkeypatch.setenv(remote_cmd.KEYSHEET_PASSPHRASE_ENV, "sheet pass")
+    out = tmp_path / "card.cnxks"
+    dead_terminal_once_the_relay_starts(monkeypatch, OSError(5, "Input/output error"))
+    wired["arm"]([*SCRIPT, delivered(sheet(), ok=True, stage="done")])
+    result = run(["--json", *LOCK, "--sheet-out", str(out)])
+    payload, _end = json.JSONDecoder().raw_decode(result.stdout)
+    assert payload["key_sheet"]["saved_to"] == str(out)
+    assert keysheet.open_file(out.read_bytes(), "sheet pass") == sheet()
