@@ -3,6 +3,9 @@
 
 """The channel to the service: URL policy, TLS defaults, and error mapping."""
 
+import importlib.util
+import re
+import socket
 import ssl
 
 import pytest
@@ -201,6 +204,14 @@ def test_open_channel_closes_on_exit_even_after_an_error(monkeypatch):
         (TimeoutError(), "did not answer within"),
         (WebSocketException("426"), "could not open a connection"),
         (ConnectionRefusedError("refused"), "could not reach the service"),
+        pytest.param(
+            ImportError("connecting through a SOCKS proxy requires python-socks"),
+            "could not open a connection to the service: .*requires python-socks",
+            id="socks-proxy",
+            marks=pytest.mark.xfail(
+                strict=True, raises=ImportError, reason="the proxy's ImportError escapes"
+            ),
+        ),
     ],
 )
 def test_open_channel_maps_every_failure_to_a_connect_error(monkeypatch, raised, expected):
@@ -209,4 +220,61 @@ def test_open_channel_maps_every_failure_to_a_connect_error(monkeypatch, raised,
 
     monkeypatch.setattr("websockets.sync.client.connect", fake_connect)
     with pytest.raises(RemoteConnectError, match=expected), ch.open_channel("wss://x"):
+        pass
+
+
+@pytest.mark.xfail(strict=True, raises=OSError, reason="the TLS setup's OSError escapes")
+def test_open_channel_maps_an_unwritable_key_log_file_to_a_connect_error(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "websockets.sync.client.connect", lambda url, **kwargs: pytest.fail("connected")
+    )
+    log = str(tmp_path / "missing" / "keys.log")
+    monkeypatch.setenv("SSLKEYLOGFILE", log)
+    expected = f"SSLKEYLOGFILE names {re.escape(repr(log))}, which cannot be written: "
+    with pytest.raises(RemoteConnectError, match=expected), ch.open_channel("wss://x"):
+        pass
+
+
+@pytest.mark.xfail(strict=True, raises=OSError, reason="the TLS setup's OSError escapes")
+def test_open_channel_maps_any_other_tls_setup_failure_to_a_connect_error(monkeypatch, tmp_path):
+    monkeypatch.setenv("SSLKEYLOGFILE", str(tmp_path / "keys.log"))
+
+    def broken():
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(ch, "default_ssl_context", broken)
+    with pytest.raises(RemoteConnectError) as failure, ch.open_channel("wss://x"):
+        pass
+    assert str(failure.value) == "could not set up TLS: Input/output error"
+
+
+def _offline_with_proxy(monkeypatch, proxy):
+    """Refuse sockets, and leave ``proxy`` the only setting in the environment that applies."""
+    monkeypatch.setattr(socket, "create_connection", lambda *a, **k: pytest.fail("connected"))
+    for name in ("SSLKEYLOGFILE", "no_proxy", "wss_proxy", "socks_proxy"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
+    monkeypatch.setenv("https_proxy", proxy)
+
+
+@pytest.mark.xfail(strict=True, raises=ImportError, reason="the proxy's ImportError escapes")
+def test_open_channel_maps_a_socks_proxy_without_python_socks_to_a_connect_error(monkeypatch):
+    if importlib.util.find_spec("python_socks") is not None:
+        pytest.skip("python-socks is installed")
+    _offline_with_proxy(monkeypatch, "socks5h://127.0.0.1:9")
+    expected = "requires python-socks; to connect without the proxy, add x to no_proxy"
+    with pytest.raises(RemoteConnectError, match=expected), ch.open_channel("wss://x"):
+        pass
+
+
+@pytest.mark.xfail(strict=True, raises=ValueError, reason="the proxy URL's ValueError escapes")
+@pytest.mark.parametrize(
+    "proxy", ["http://127.0.0.1:99999", "http://[::1", "socks5h://127.0.0.1:abc"]
+)
+def test_open_channel_maps_a_proxy_url_that_does_not_parse_to_a_connect_error(monkeypatch, proxy):
+    _offline_with_proxy(monkeypatch, proxy)
+    with (
+        pytest.raises(RemoteConnectError, match="could not open a connection to the service"),
+        ch.open_channel("wss://x"),
+    ):
         pass
