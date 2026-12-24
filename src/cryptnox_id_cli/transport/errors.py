@@ -101,7 +101,7 @@ class RemoteError(CryptnoxError):
 
 
 class RemoteConnectError(RemoteError):
-    """The service could not be reached, or the TLS handshake failed."""
+    """A connection to the service could not be opened, or the TLS handshake failed."""
 
     code = "remote_connect"
     exit_code = 13

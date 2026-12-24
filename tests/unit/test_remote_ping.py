@@ -61,14 +61,19 @@ class ScriptedChannel:
 
 
 @pytest.fixture
-def service(monkeypatch):
-    """A scripted service, and a reader that must never be opened."""
+def no_reader(monkeypatch):
+    """The production URL, and a reader that must never be opened."""
 
     def boom(*a, **k):
         raise AssertionError("remote ping must not open the reader")
 
     monkeypatch.setattr(AppContext, "open_session", boom)
     monkeypatch.delenv(rchannel.URL_ENV, raising=False)
+
+
+@pytest.fixture
+def service(monkeypatch, no_reader):
+    """A scripted service, and a reader that must never be opened."""
     holder: dict = {}
 
     @contextlib.contextmanager
@@ -219,3 +224,15 @@ def test_a_refused_ping_exits_16_with_its_reason(service):
     error = json.loads(result.stdout)
     assert error["reason"] == "rate_limited_source"
     assert error["retry_in_seconds"] == 42
+
+
+def test_a_key_log_file_that_cannot_be_written_exits_13(monkeypatch, tmp_path, no_reader):
+    monkeypatch.setattr(
+        "websockets.sync.client.connect", lambda url, **kwargs: pytest.fail("connected")
+    )
+    monkeypatch.setenv("SSLKEYLOGFILE", str(tmp_path / "missing" / "keys.log"))
+    result = run(["--json", "remote", "ping"])
+    assert result.exit_code == 13, result.output
+    error = json.loads(result.stdout)
+    assert error["error"] == "remote_connect"
+    assert "SSLKEYLOGFILE names" in error["message"]

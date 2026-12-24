@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ciphertext as its records or failing.
 - `mifare sdm read` reports the URL without the unused end of the file, instead of ending
   the JSON `url` and the printed line with NUL characters.
+- `remote` commands stop with a connection error (exit code 13) instead of a traceback when
+  `SSLKEYLOGFILE` names a file that cannot be written, when the environment sets a SOCKS
+  proxy and `python-socks` is not installed, or when a proxy URL in the environment is not
+  valid.
 
 ## [1.3.0] - 2026-11-26
 

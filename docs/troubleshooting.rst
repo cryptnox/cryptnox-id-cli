@@ -171,6 +171,11 @@ Remote service
   handshake failed. Check the network; the endpoint is fixed to
   ``wss://piv.cryptnox.com``. With ``CRYPTNOX_REMOTE_URL`` set, only
   ``authenticate`` and ``inspect`` run, and only to ``wss://`` or loopback.
+  Check the environment too: an ``SSLKEYLOGFILE`` that cannot be written, a
+  proxy URL that is not valid, or a SOCKS proxy without the ``python-socks``
+  package stops the connection before it starts. For the SOCKS proxy, install
+  the package, or add ``piv.cryptnox.com`` to ``no_proxy`` to connect without
+  the proxy.
 - **14** ``remote_protocol``: the service sent a frame the tool cannot
   interpret. Update the tool; if the newest version fails the same way,
   report it with the message.
