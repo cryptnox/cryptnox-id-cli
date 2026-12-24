@@ -6,6 +6,7 @@ cross-checks, and the exit code a failed local check ends with."""
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 from collections.abc import Callable
@@ -19,7 +20,11 @@ from cryptnox_id_cli.remote import protocol as proto
 from cryptnox_id_cli.remote import refusal as rrefusal
 from cryptnox_id_cli.remote import relay
 from cryptnox_id_cli.remote.policy import ISD, PIV, PIV_SSD, RelayPolicy
-from cryptnox_id_cli.transport.errors import RemoteConnectError, RemoteOperationError
+from cryptnox_id_cli.transport.errors import (
+    RemoteConnectError,
+    RemoteError,
+    RemoteOperationError,
+)
 from cryptnox_id_cli.transport.pcsc import is_contactless_interface
 
 from .card import Card
@@ -29,6 +34,11 @@ READ_ONLY = ("ping", "authenticate", "inspect")
 UNVERIFIED_EXIT = 17
 
 DOMAIN_NAMES = {ISD: "card manager", PIV_SSD: "PIV security domain", PIV: "PIV applet"}
+
+#: What a PUT KEY that reached the card manager means for a failed run.
+CARD_MANAGER_KEY_WRITTEN = (
+    "A PUT KEY reached the card manager, so Cryptnox may no longer be able to rebuild the card."
+)
 
 
 def endpoint(op: str) -> tuple[str, bool]:
@@ -63,6 +73,8 @@ def relay_operation(
     )
     if report is None:
         report = relay.RelayReport(op=op, result={})
+    # A closed terminal must not end a seal before the caller has kept its delivered keys.
+    closed_stream = (OSError, SystemExit) if policy.rules.sealing else ()
     try:
         with rchannel.open_channel(url) as ch:
             return relay.run_operation(
@@ -79,17 +91,20 @@ def relay_operation(
                 stop_requested=stop_requested,
                 report=report,
             )
-    except RemoteOperationError as exc:
+    except RemoteError as exc:
         # A recognised refusal is reworded for the card holder; the service's own
         # sentence is still shown, so nothing it said is lost.
         said = rrefusal.service_text(exc.result or {})
-        if said and exc.reason != "refused":
-            app.out.note(f"the service said: {escape(said)}")
+        refused = isinstance(exc, RemoteOperationError) and exc.reason == "refused"
+        if said and not refused:
+            with contextlib.suppress(*closed_stream):
+                app.out.note(f"the service said: {escape(said)}")
         raise
     finally:
-        warn_open_initialize_updates(app, policy.open_initialize_updates)
-        for warning in report.warnings:
-            app.out.warn(escape(warning))
+        with contextlib.suppress(*closed_stream):
+            warn_open_initialize_updates(app, policy.open_initialize_updates)
+            for warning in report.warnings:
+                app.out.warn(escape(warning))
 
 
 def warn_open_initialize_updates(app: AppContext, open_counts: dict[str, int]) -> None:
@@ -129,6 +144,19 @@ def cross_check(card: dict[str, object], result: dict[str, object]) -> dict[str,
     reported_atr = pick("atr")
     checks["atr_matches"] = None if reported_atr is None else reported_atr == card.get("atr")
     return checks
+
+
+def presence_after(after: dict[str, object] | None) -> dict[str, object]:
+    """Whether the PIV function and its security domain are on the card read after a run.
+
+    Both ``None`` when the card was not read again.
+    """
+    if after is None:
+        return {"piv_present_after": None, "piv_ssd_present_after": None}
+    return {
+        "piv_present_after": after["piv_state"] not in ("PivNotPresent", "PivUnknown"),
+        "piv_ssd_present_after": after.get("piv_ssd_key_versions") is not None,
+    }
 
 
 def relay_info(report: relay.RelayReport) -> dict[str, object]:

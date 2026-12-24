@@ -28,9 +28,11 @@ from .render import (
     warn_nfc_admin_lock,
 )
 from .run import (
+    CARD_MANAGER_KEY_WRITTEN,
     cross_check,
     endpoint,
     exit_if_unverified,
+    presence_after,
     relay_info,
     relay_operation,
     warn_contactless_reader,
@@ -149,6 +151,42 @@ def confirm_destructive(
     return before
 
 
+def _stopped_reset_warning(op: str, *, default_keys: bool, report: relay.RelayReport) -> str:
+    """What a run that stopped after it changed the card may have left, and the way back."""
+    if report.result.get("ok") is True:
+        return (
+            f"the service reports the {op} as finished, but the run stopped before the card "
+            "was read again: read it with `cryptnox-id info` before running anything again."
+        )
+    parts = [
+        f"the card may be half reset: the {op} stopped after commands that change the card "
+        "had reached it, so the PIV applet or its security domain may be missing or incomplete."
+    ]
+    if report.card_manager_key_written:
+        if op == "dev-reset":
+            parts.append(
+                "A PUT KEY reached the card manager, which a dev-reset changes last: the card "
+                "may already be on the public default key, with the dev-reset finished. Then "
+                "a second dev-reset is refused untouched, and the PIV function can be "
+                "pre-personalized and personalized locally, as after any dev-reset."
+            )
+        else:
+            parts.append(CARD_MANAGER_KEY_WRITTEN)
+    elif op == "dev-reset" and default_keys:
+        parts.append(
+            "With --default-keys the card proves it is genuine with key version 2 of its PIV "
+            "security domain, which the run may already have deleted. Running the same command "
+            "again is safe: without that key the service refuses it untouched, and then only "
+            "Cryptnox can make the card genuine again."
+        )
+    else:
+        parts.append(
+            "The card-manager key is unchanged: run the same command again, and the service "
+            "starts over and rebuilds the PIV function."
+        )
+    return " ".join(parts)
+
+
 def run_destructive(
     ctx: click.Context,
     op: str,
@@ -169,20 +207,26 @@ def run_destructive(
         )
 
     card = open_card(app)
+    report = relay.RelayReport(op=op, result={})
     try:
         warn_contactless_reader(app, card, refused=False)
         before = confirm_destructive(app, op, phrase, understood, card, default_keys, piv_build)
         app.out.note(f"remote {op} via {url}")
-        report = relay_operation(app, ctx, card, op, params, url)
+        try:
+            relay_operation(app, ctx, card, op, params, url, report=report)
+        # An interrupt leaves the card as half reset as an error does.
+        except (RemoteError, KeyboardInterrupt):
+            if report.card_written:
+                app.out.warn(_stopped_reset_warning(op, default_keys=default_keys, report=report))
+                warn_nfc_admin_lock(app, report.result)
+            raise
         after = inventory(card)
     finally:
         card.conn.disconnect()
 
     card_info = card.to_dict()
     checks = cross_check(card_info, report.result)
-    checks["piv_present_after"] = after["piv_state"] not in ("PivNotPresent", "PivUnknown")
-    ssd_after = after.get("piv_ssd_key_versions")
-    checks["piv_ssd_present_after"] = ssd_after is not None
+    checks.update(presence_after(after))
     # The applet says which build it is; the service's word alone is not the check.
     checks["piv_build_matches"] = build_matches(piv_build, after.get("piv_build"))
     if checks["piv_build_matches"] is False:

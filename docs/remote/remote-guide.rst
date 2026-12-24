@@ -88,6 +88,16 @@ Operations
    sees instructions, not targets; that limit is real and is why the FIDO2 and
    genuineness state is read before and after.
 
+   A run that ends with an error or an interrupt after commands that change
+   the card had reached it is followed by a warning that the card may be half
+   reset, with the PIV applet or its security domain missing or incomplete.
+   When |cli| stopped the run itself, for a refused command, a card that
+   stopped answering or the time limit, it first waits up to 30 seconds for
+   the service's result, and when that result reports the run as finished,
+   the warning says so and asks for the card to be read again instead. As long
+   as no PUT KEY reached the card manager, which a reset never sends, running
+   the same command again starts over and rebuilds the PIV function.
+
 ``dev-reset``
    As ``reset``, for development cards, leaving the card manager and the PIV
    security domain on the publicly documented GlobalPlatform key so the PIV
@@ -96,6 +106,14 @@ Operations
    below); a card that cannot is refused untouched. Afterwards anyone with a
    reader can install or delete applets on the card, and only Cryptnox can make
    it genuine again.
+
+   A dev-reset that ends halfway is reported the same way. Its last step puts
+   the card manager on the default key: when that command had reached the card,
+   the run may have finished, and a second ``dev-reset`` is refused untouched.
+   With ``--default-keys`` the proof uses key version 2 of the PIV security
+   domain, which the run deletes early. Running the command again is safe
+   either way: a card that cannot prove it is genuine is refused untouched,
+   and then only Cryptnox can make it genuine again.
 
 ``consumer-lock``
    Takes the card's administration keys away from everyone, Cryptnox included,
@@ -173,7 +191,10 @@ recovered.
 Before asking for confirmation, |cli| reads the PIV function, its security
 domain's key versions and the neighbouring functions, and reads them again
 after the run; the output carries both. A PIV function or security domain
-missing afterwards fails a local check and ends with exit code 17.
+missing afterwards fails a local check and ends with exit code 17. The keys a
+run delivers are saved or shown before that second read; when that read fails,
+or a stop was requested first, the checks that need it are left unchecked and
+|cli| says so.
 
 When |cli| has to stop a run, because the relay policy refused a command, the
 card stopped answering, the run took longer than the relay allows or it was
@@ -187,9 +208,10 @@ whether key version 1 may already be sealed, and says whether a ``reset`` can
 still rebuild the card. The relay's time limit is set above the service's own, so a
 slow run ends at the service's deadline, with its result.
 
-While the lock runs, a first interrupt (Ctrl-C) only prints that the run
-finishes on its own; a second one, or a termination request, stops it before
-the next card command. Closing the terminal does not stop it. Output to
+While the lock runs, and until the keys it delivered are saved or shown, a
+first interrupt (Ctrl-C) only prints that the run finishes on its own; a
+second one, or a termination request, stops it before the next card command.
+Closing the terminal does not stop it. Output to
 ``--apdu-log`` or ``--verbose`` that fails during the run is switched off, and
 |cli| says so afterwards. Do not remove the card until the command finishes.
 

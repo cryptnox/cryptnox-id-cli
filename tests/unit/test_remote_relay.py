@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+from cryptnox_id_cli.remote import policy as pol
 from cryptnox_id_cli.remote import pow as rpow
 from cryptnox_id_cli.remote import relay
 from cryptnox_id_cli.remote.channel import FrameChannel
@@ -336,3 +337,100 @@ def test_relayed_transcript_masks_by_default(mock_connection):
     lines: list[str] = []
     relay.run_operation(channel, conn, "inspect", policy=policy, transcript=lines.append)
     assert lines == ["relay > 0047009C<REDACTED:6B>", "relay < <REDACTED:4B>9000"]
+
+
+# --------------------------------------------------------------------------- #
+# A reset stopped on this side: the service's result is still read            #
+# --------------------------------------------------------------------------- #
+SELECT_ISD = "00A4040008A00000015100000000"
+DELETE_PIV = "80E400000D4F0BA000000308000010000100"
+DELETE_WALLET = "80E40000094F07A0000010000112"
+PARTIAL_RESET = {
+    "type": "result",
+    "ok": False,
+    "op": "reset",
+    "error": "RemoteTransportError: create PIV admin SSD failed rc=1",
+    "steps": [{"step": "wipe: delete PIV instance + package + SSD", "rc": 0}],
+}
+
+
+@pytest.mark.parametrize("op", ["reset", "dev-reset"])
+def test_a_reset_cut_by_the_card_still_reads_the_services_result(mock_connection, op):
+    channel = ScriptedChannel(
+        [
+            {"type": "apdu", "hex": SELECT_ISD},
+            {"type": "apdu", "hex": DELETE_PIV},
+            {"type": "apdu", "hex": SELECT_SSD},
+            {"type": "log", "msg": "create PIV admin SSD -> rc=1"},
+            PARTIAL_RESET,
+        ]
+    )
+    conn = card(mock_connection, {SELECT_ISD: "|9000", DELETE_PIV: "|9000"}, deny=[SELECT_SSD])
+    report = relay.RelayReport(op=op, result={})
+    with pytest.raises(RemoteError, match="card stopped answering") as caught:
+        relay.run_operation(channel, conn, op, report=report)
+    assert caught.value.result == {k: v for k, v in PARTIAL_RESET.items() if k != "type"}
+    assert caught.value.to_dict()["result"]["steps"] == PARTIAL_RESET["steps"]
+    assert report.result == caught.value.result
+    assert report.log_lines == ["create PIV admin SSD -> rc=1"]
+    assert channel.sent[-1]["type"] == "apdu_resp"
+    assert "stopped answering" in channel.sent[-1]["error"]
+
+
+def test_a_reset_refused_by_the_policy_still_reads_the_services_result(mock_connection):
+    channel = ScriptedChannel(
+        [
+            {"type": "apdu", "hex": SELECT_ISD},
+            {"type": "apdu", "hex": DELETE_WALLET},
+            PARTIAL_RESET,
+        ]
+    )
+    conn = card(mock_connection, {SELECT_ISD: "|9000"})
+    with pytest.raises(RemotePolicyError, match="DELETE of A0000010000112 refused") as caught:
+        relay.run_operation(channel, conn, "reset")
+    assert caught.value.result == {k: v for k, v in PARTIAL_RESET.items() if k != "type"}
+    assert "DELETE of A0000010000112 refused" in channel.sent[-1]["error"]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [DELETE_PIV, "80E60C0000", "80E8000003C40100", "80E2900003AABBCC"],
+    ids=["delete", "install", "load", "store-data"],
+)
+def test_card_content_management_counts_as_a_write(mock_connection, command):
+    channel = ScriptedChannel(
+        [
+            {"type": "apdu", "hex": SELECT_ISD},
+            {"type": "apdu", "hex": command},
+            {"type": "result", "ok": True},
+        ]
+    )
+    report = relay.RelayReport(op="reset", result={})
+    conn = card(mock_connection, {SELECT_ISD: "|9000"})
+    relay.run_operation(channel, conn, "reset", report=report)
+    assert report.card_written is True
+
+
+#: What the relay admits that changes nothing on the card.
+CHANGES_NOTHING = frozenset(
+    {
+        pol.INS_SELECT,
+        pol.INS_GET_DATA_GP,
+        pol.INS_GET_DATA_PIV,
+        pol.INS_GET_STATUS,
+        pol.INS_GET_RESPONSE,
+        pol.INS_INITIALIZE_UPDATE,
+        pol.INS_EXTERNAL_AUTHENTICATE,
+        pol.INS_GENERAL_AUTHENTICATE,
+    }
+)
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [*pol.RULES.values(), *pol.DRY_RUN_RULES.values()],
+    ids=[*pol.RULES, *(f"{op} --dry-run" for op in pol.DRY_RUN_RULES)],
+)
+def test_every_admitted_instruction_that_changes_the_card_counts_as_a_write(rules):
+    admitted = frozenset().union(*rules.allowed_ins.values())
+    assert admitted - CHANGES_NOTHING <= pol.WRITE_INS

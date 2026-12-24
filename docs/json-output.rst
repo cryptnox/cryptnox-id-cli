@@ -293,7 +293,10 @@ not be written when the keys were shown on the terminal instead. The service's
 ``"not decrypted"`` when it did not open; no key value ever appears in the
 output. ``verified_locally`` gains ``piv_present_after``,
 ``piv_ssd_present_after``, ``key_sheet_kcv_match`` and
-``key_sheet_for_this_card``. A ``consumer-lock`` that ends with a
+``key_sheet_for_this_card``. ``after`` is ``null`` when the card was not read
+again after the run, because that read failed or a stop was requested first;
+``piv_present_after`` and ``piv_ssd_present_after`` are then ``null`` too. A
+``consumer-lock`` that ends with a
 ``key_sheet`` error (exit code 17) still writes one document: the error object
 carries the whole result envelope (``op``, ``endpoint``, ``dry_run``,
 ``modes``, ``card``, ``before``, ``result``, ``after``, ``key_sheet``,
@@ -302,5 +305,6 @@ carries the whole result envelope (``op``, ``endpoint``, ``dry_run``,
 success. ``remote key-sheet`` returns ``path``, ``op``,
 ``created``, ``scp``, ``uid_sha256``, ``kcv_match`` and ``keys``, which maps
 each key's name to its value: that command exists to show them. When |cli|
-stops a ``consumer-lock`` itself and the service still sends its result, the
-error object carries it as ``result``, as a ``remote_failed`` error does.
+stops a ``consumer-lock``, ``reset`` or ``dev-reset`` itself and the service
+still sends its result, the error object carries it as ``result``, as a
+``remote_failed`` error does.
