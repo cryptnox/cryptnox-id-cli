@@ -10,7 +10,6 @@ PIV applet says whether it leaves it selected or re-reads the CPLC last.
 
 from __future__ import annotations
 
-import contextlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TypeVar
@@ -157,10 +156,11 @@ def _on_piv(card: Card, read: Callable[[PivApplet], _T], default: _T) -> _T:
     Leaves the card manager selected afterwards.
     """
     piv = PivApplet(card.session)
-    result = default
-    with contextlib.suppress(CryptnoxError):
+    try:
         piv.select()
         result = read(piv)
+    except CryptnoxError:
+        result = default
     _read_cplc(card.session)
     return result
 
